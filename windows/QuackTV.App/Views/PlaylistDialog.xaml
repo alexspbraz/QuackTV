@@ -1,0 +1,95 @@
+<Window x:Class="QuackTV.App.Views.PlaylistDialog"
+        xmlns:l="clr-namespace:QuackTV.App.Localization"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:QuackTV.App.Controls"
+        Title="{l:T 'Playlist'}" Width="520" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeChanged="OnGrown" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBrush}">
+    <!-- Scrolls on a screen too low for all of it. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+    <StackPanel Margin="16" TextElement.Foreground="{DynamicResource TextBrush}">
+        <Label Content="{l:T '_Name (optional)'}" Target="{Binding ElementName=NameBox}" Padding="0,0,0,4" />
+        <TextBox x:Name="NameBox" AutomationProperties.Name="{l:T 'Playlist name'}" />
+
+        <WrapPanel Margin="0,12,0,0" AutomationProperties.Name="{l:T 'Playlist type'}">
+            <RadioButton x:Name="M3uChoice" Content="{l:T '_M3U address or file'}" AutomationProperties.Name="{l:T 'M3U address or file'}"
+                         GroupName="Kind" IsChecked="True" Checked="OnKind" Margin="0,0,16,0" />
+            <RadioButton x:Name="XtreamChoice" Content="{l:T '_Xtream login'}" AutomationProperties.Name="{l:T 'Xtream login'}"
+                         GroupName="Kind" Checked="OnKind" />
+        </WrapPanel>
+
+        <Button x:Name="PhoneButton" Content="{l:T 'Add from phone'}" Click="OnPhone" HorizontalAlignment="Left" Margin="0,12,0,0" />
+
+        <StackPanel x:Name="M3uPanel">
+            <Label Content="{l:T '_Address or file'}" Target="{Binding ElementName=SourceBox}" Padding="0,12,0,4" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="{l:T '_Browse…'}" Click="OnBrowse" Margin="8,0,0,0" />
+                <TextBox x:Name="SourceBox" AutomationProperties.Name="{l:T 'Playlist address or file'}" />
+            </DockPanel>
+        </StackPanel>
+        <StackPanel x:Name="XtreamPanel" Visibility="Collapsed">
+            <Label Content="{l:T '_Server'}" Target="{Binding ElementName=ServerBox}" Padding="0,12,0,4" />
+            <TextBox x:Name="ServerBox" AutomationProperties.Name="{l:T 'Server'}" />
+            <Label Content="{l:T '_Username'}" Target="{Binding ElementName=UserBox}" Padding="0,12,0,4" />
+            <TextBox x:Name="UserBox" AutomationProperties.Name="{l:T 'Username'}" />
+            <Label Content="{l:T '_Password'}" Target="{Binding ElementName=PasswordBox}" Padding="0,12,0,4" />
+            <PasswordBox x:Name="PasswordBox" AutomationProperties.Name="{l:T 'Password'}" />
+        </StackPanel>
+
+        <Expander x:Name="MoreOptions" Header="{l:T 'More options'}" Margin="0,12,0,0">
+            <StackPanel>
+            <Label Content="{l:T 'Automatic _refresh'}" Target="{Binding ElementName=RefreshBox}" Padding="0,12,0,4" />
+            <ComboBox x:Name="RefreshBox" SelectedValuePath="Tag" AutomationProperties.Name="{l:T 'Automatic refresh'}">
+                <ComboBoxItem Tag="0" Content="{l:T 'Never'}" />
+                <ComboBoxItem Tag="6" Content="{l:T 'Every 6 hours'}" />
+                <ComboBoxItem Tag="12" Content="{l:T 'Every 12 hours'}" />
+                <ComboBoxItem Tag="24" Content="{l:T 'Every day'}" />
+            </ComboBox>
+
+            <Label Content="{l:T '_Guide addresses or files (one per line, up to 5)'}" Target="{Binding ElementName=EpgBox}" Padding="0,12,0,4" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="{l:T 'Br_owse…'}" Click="OnBrowseGuide" Margin="8,0,0,0" VerticalAlignment="Top" />
+                <Grid>
+                    <TextBox x:Name="EpgBox" AcceptsReturn="True" MinLines="2" MaxLines="5" VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{l:T 'Guide addresses or files'}" />
+                    <TextBlock Style="{StaticResource Placeholder}" VerticalAlignment="Top" Margin="12,7" Tag="{Binding ElementName=EpgBox}" Text="{l:T 'Leave empty to use the playlist\'s own'}" />
+                </Grid>
+            </DockPanel>
+
+            <Label Content="{l:T 'Guide _update'}" Target="{Binding ElementName=EpgHoursBox}" Padding="0,12,0,4" />
+            <ComboBox x:Name="EpgHoursBox" SelectedValuePath="Tag" AutomationProperties.Name="{l:T 'Guide update'}">
+                <ComboBoxItem Tag="0" Content="{l:T 'Only when asked'}" />
+                <ComboBoxItem Tag="6" Content="{l:T 'Every 6 hours'}" />
+                <ComboBoxItem Tag="12" Content="{l:T 'Every 12 hours'}" />
+                <ComboBoxItem Tag="24" Content="{l:T 'Every day'}" />
+            </ComboBox>
+
+            <Expander x:Name="DrmSection" Header="{l:T 'Protected channels (licensed playback)'}" Margin="0,12,0,0">
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"
+                               Text="{l:T 'Only with the license your provider gave you. Stored encrypted, and not included in backups.'}" />
+                    <Label Content="{l:T 'Protection _system'}" Target="{Binding ElementName=SystemBox}" Padding="0,8,0,4" />
+                    <ComboBox x:Name="SystemBox" SelectedValuePath="Tag" AutomationProperties.Name="{l:T 'Protection system'}">
+                        <ComboBoxItem Tag="" Content="{l:T 'Not used'}" />
+                        <ComboBoxItem Tag="widevine" Content="Widevine" />
+                        <ComboBoxItem Tag="playready" Content="PlayReady" />
+                    </ComboBox>
+                    <Label Content="{l:T '_License server'}" Target="{Binding ElementName=LicenseBox}" Padding="0,8,0,4" />
+                    <TextBox x:Name="LicenseBox" AutomationProperties.Name="{l:T 'License server'}" />
+                    <Label Content="{l:T 'License _headers (one per line, as Name: value)'}" Target="{Binding ElementName=HeadersBox}" Padding="0,8,0,4" />
+                    <TextBox x:Name="HeadersBox" AcceptsReturn="True" MinLines="2" MaxLines="4" VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="{l:T 'License headers'}" />
+                </StackPanel>
+            </Expander>
+            </StackPanel>
+        </Expander>
+
+        <TextBlock x:Name="Error" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                   AutomationProperties.LiveSetting="Assertive" controls:Live.Text="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="{l:T 'Save'}" Style="{DynamicResource AccentButtonStyle}" IsDefault="True" Click="OnSave" MinWidth="90" />
+            <Button Content="{l:T 'Cancel'}" IsCancel="True" MinWidth="90" Margin="8,0,0,0" />
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
+</Window>

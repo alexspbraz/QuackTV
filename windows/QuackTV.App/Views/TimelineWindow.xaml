@@ -1,0 +1,109 @@
+<Window x:Class="QuackTV.App.Views.TimelineWindow"
+        xmlns:l="clr-namespace:QuackTV.App.Localization"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:QuackTV.App.Controls"
+        xmlns:local="clr-namespace:QuackTV.App.Views"
+        Title="{l:T 'TV guide - QuackTV'}" Width="1100" Height="640" MinWidth="560" MinHeight="400"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBrush}">
+    <Window.Resources>
+        <local:LocalTimeConverter x:Key="LocalTime" />
+        <BooleanToVisibilityConverter x:Key="Visible" />
+    </Window.Resources>
+    <DockPanel Margin="10" TextElement.Foreground="{DynamicResource TextBrush}">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <ComboBox Width="190" ItemsSource="{Binding Days}" SelectedItem="{Binding SelectedDay}" DisplayMemberPath="Label" AutomationProperties.Name="{l:T 'Day'}" />
+            <Button Style="{StaticResource IconButton}" Content="&#xE76B;" Click="OnEarlier" ToolTip="{l:T 'Earlier (Shift+wheel)'}" AutomationProperties.Name="{l:T 'Earlier'}" />
+            <Button Content="{l:T 'Now'}" Click="OnNow" ToolTip="{l:T 'Back to now (Home)'}" />
+            <Button Style="{StaticResource IconButton}" Content="&#xE76C;" Click="OnLater" ToolTip="{l:T 'Later (Shift+wheel)'}" AutomationProperties.Name="{l:T 'Later'}" />
+            <Grid Margin="12,0,0,0">
+                <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T 'Search programmes'}" />
+                <TextBlock Style="{StaticResource Placeholder}" Tag="{Binding ElementName=SearchBox}" Text="{l:T 'Search programmes (Ctrl+F)'}" />
+            </Grid>
+        </DockPanel>
+
+        <DockPanel DockPanel.Dock="Bottom" Height="104" Margin="0,8,0,0">
+            <StackPanel DockPanel.Dock="Right" Margin="12,0,0,0">
+                <Button Content="{l:T 'Play channel'}" Click="OnPlay" HorizontalAlignment="Stretch" />
+                <Button Content="{Binding RemindLabel, Mode=OneWay}" Click="OnRemind" HorizontalAlignment="Stretch" Margin="0,6,0,0"
+                        Visibility="{Binding CanRemind, Converter={StaticResource Visible}}" ToolTip="{l:T 'Reminders only appear while QuackTV is running.'}" />
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap">
+                        <Run Text="{Binding SelectedChannelName, Mode=OneWay}" Foreground="{DynamicResource MutedTextBrush}" />
+                        <Run Text="  " />
+                        <Run Text="{Binding Selected.Title, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Foreground="{DynamicResource MutedTextBrush}">
+                        <Run Text="{Binding Selected.Start, Mode=OneWay, Converter={StaticResource LocalTime}}" />
+                        <Run Text="{Binding Selected.Stop, Mode=OneWay, Converter={StaticResource LocalTime}, StringFormat='– {0}'}" />
+                        <Run Text="{Binding Selected.Category, Mode=OneWay}" />
+                        <Run Text="{Binding Selected.Episode, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Selected.Description}" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+
+        <Grid>
+            <DockPanel>
+                <!-- Placed over the rows' time area once the rows exist; see AlignHeader. -->
+                <Grid x:Name="HeaderArea" DockPanel.Dock="Top" Height="24">
+                    <controls:TimelineHeader x:Name="Header" HorizontalAlignment="Left" Model="{Binding}" ViewStart="{Binding ViewStart}" />
+                </Grid>
+                <ListBox x:Name="Grid_" ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}"
+                         HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         MouseDoubleClick="OnRowDoubleClick" SizeChanged="OnGridSizeChanged" AutomationProperties.Name="{l:T 'Guide'}">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource CompactItem}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            <Setter Property="AutomationProperties.HelpText" Value="{Binding Details}" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Height="34">
+                                <TextBlock DockPanel.Dock="Left" Width="170" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <controls:TimelineRow Model="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      ViewStart="{Binding DataContext.ViewStart, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      Selected="{Binding DataContext.Selected, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      IsCurrentRow="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <ListBox x:Name="Results" ItemsSource="{Binding Results}" Visibility="{Binding Searching, Converter={StaticResource Visible}}"
+                     Background="{DynamicResource PanelBrush}"
+                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     MouseDoubleClick="OnResultDoubleClick" AutomationProperties.Name="{l:T 'Search results'}">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource CompactItem}">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Airing.Title}" />
+                        <Setter Property="AutomationProperties.HelpText">
+                            <Setter.Value>
+                                <MultiBinding StringFormat="{}{0:ddd d MMM  HH:mm}, {1}">
+                                    <Binding Path="Airing.Start.LocalDateTime" />
+                                    <Binding Path="ChannelName" />
+                                </MultiBinding>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Width="170" Text="{Binding Airing.Start.LocalDateTime, StringFormat='{}{0:ddd d MMM  HH:mm}'}" Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock DockPanel.Dock="Right" Width="200" Text="{Binding ChannelName}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock Text="{Binding Airing.Title}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </DockPanel>
+</Window>
