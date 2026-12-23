@@ -1,0 +1,112 @@
+<!-- What is on the selected channel now and next, with the description of the highlighted programme. -->
+<UserControl x:Class="QuackTV.App.Views.GuidePanel"
+        xmlns:l="clr-namespace:QuackTV.App.Localization"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:QuackTV.App.Views"
+             Background="{DynamicResource PanelBrush}"
+             TextElement.Foreground="{DynamicResource TextBrush}">
+    <UserControl.Resources>
+        <local:LocalTimeConverter x:Key="LocalTime" />
+        <local:HasStartedConverter x:Key="HasStarted" />
+        <BooleanToVisibilityConverter x:Key="Visible" />
+    </UserControl.Resources>
+    <Grid Margin="10,8,10,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ListBox x:Name="Programmes" ItemsSource="{Binding Upcoming}" SelectedItem="{Binding SelectedProgramme}"
+                 HorizontalContentAlignment="Stretch" Grid.IsSharedSizeScope="True"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{l:T 'Programmes'}">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource CompactItem}">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                    <Setter Property="AutomationProperties.HelpText">
+                        <Setter.Value>
+                            <MultiBinding StringFormat="{}{0} – {1}">
+                                <Binding Path="Start" Converter="{StaticResource LocalTime}" />
+                                <Binding Path="Stop" Converter="{StaticResource LocalTime}" />
+                            </MultiBinding>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <!-- As wide as the longest: "11:30 AM – 12:30 PM" needs more than a 24-hour clock. -->
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Time" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Time" MinWidth="94" Margin="0,0,10,0" Foreground="{DynamicResource MutedTextBrush}">
+                            <Run Text="{Binding Start, Mode=OneWay, Converter={StaticResource LocalTime}}" /><Run Text=" – " /><Run Text="{Binding Stop, Mode=OneWay, Converter={StaticResource LocalTime}}" />
+                        </TextBlock>
+                        <TextBlock x:Name="Title" Grid.Column="1" Text="{Binding Title}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <!-- The list begins with what has not ended, so "started" means on air. -->
+                        <DataTrigger Binding="{Binding Start, Converter={StaticResource HasStarted}}" Value="True">
+                            <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                        </DataTrigger>
+                        <!-- Last, so it wins: only the plain text colour is readable on the accent tint. -->
+                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                            <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <DockPanel Grid.Column="1" Margin="12,0,0,8">
+        <WrapPanel DockPanel.Dock="Bottom">
+            <WrapPanel.Style>
+                <Style TargetType="WrapPanel">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <!-- Not without a channel, nor on a show or season. -->
+                        <DataTrigger Binding="{Binding SelectedChannel.IsFolder}" Value="False">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </WrapPanel.Style>
+            <Button Click="OnPlay" Margin="0,4,8,0" Content="{l:T 'Play channel'}" />
+            <Button Click="OnRemind" Margin="0,4,0,0" Content="{Binding RemindLabel, Mode=OneWay}"
+                    Visibility="{Binding CanRemind, Converter={StaticResource Visible}}" ToolTip="{l:T 'Reminders only appear while QuackTV is running.'}" />
+        </WrapPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel DataContext="{Binding SelectedProgramme}">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SubTitle}" TextWrapping="Wrap" />
+                <TextBlock Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap">
+                    <Run Text="{Binding Category, Mode=OneWay}" /> <Run Text="{Binding Episode, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+        </DockPanel>
+
+        <TextBlock x:Name="Empty" Grid.ColumnSpan="2" Text="{l:T 'No programme information for this channel.'}"
+                   Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Upcoming.Count}" Value="0">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <!-- Last, so it wins. -->
+                        <DataTrigger Binding="{Binding SelectedChannel}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </Grid>
+</UserControl>
