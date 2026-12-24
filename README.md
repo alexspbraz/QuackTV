@@ -4,39 +4,52 @@
 
 # QuackTV
 
-An IPTV player with a TV guide. You bring the playlist.
+**A free IPTV player with a TV guide, for Windows and Android. You bring the playlist.**
 
 [![Desktop download](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=desktop-v*&label=desktop&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true)
 [![Android download](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=android-v*&label=android&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true)
-[![Desktop: GPL-3.0 license](https://img.shields.io/badge/desktop-GPL--3.0-FFD23F)](LICENSE)
-[![Android: GPL-3.0 license](https://img.shields.io/badge/android-GPL--3.0-FFD23F)](android/LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-FFD23F)](LICENSE)
+
+[**Download**](#download) · [**Screenshots**](#screenshots) · [**Read more**](READMORE.md)
 
 <img src=".github/images/main.png" width="900" alt="QuackTV for Windows with channel groups, a channel list showing programme progress, video and programme details">
 
 </div>
 
-QuackTV is free, needs no account and sends no telemetry. It can tell you about a newer version if you switch that on, which asks GitHub once a day. It comes with no channels or content. It reads M3U playlists and Xtream Codes logins, which you can also send from your phone by scanning a code, shows a TV guide with programme reminders, and groups films and series with their posters. While something plays you can lay its stream information over the picture, go back to the last channel and set a sleep timer. On Android, a phone can send what it plays to QuackTV on a TV or to Google Cast. A live channel whose picture freezes while the sound goes on is loaded again. A stream that cannot be reached says so. It has dark and light themes, six accent colours, and speaks English and European Portuguese.
+> [!NOTE]
+> QuackTV comes with **no channels or content**. Add your own M3U playlist or Xtream login.
 
-| Platform | Folder | State |
-|---|---|---|
-| Windows 10 and 11 | [`windows/`](windows/README.md) | ready, download from the [desktop releases](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true) |
-| Android, Android TV and Google TV | [`android/`](android/README.md) | new, download from the [Android releases](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true) |
+## Highlights
 
-## Where it runs
+- 📺 **Live TV, films and series** from M3U or Xtream
+- 🗓️ **TV guide** with programme reminders
+- ⭐ **Favourites**, recently watched and search
+- 📱 **Add a playlist from your phone** by scanning a code
+- 🔒 **No account and no telemetry**
+- 🎨 Dark and light themes, six accent colours, English and Portuguese
 
-| | Needs | Tried on | Doesn't run on |
-|---|---|---|---|
-| Windows | Windows 10 or 11, 64-bit (Intel or AMD) | Windows 11 | Windows 7 and 8.1, 32-bit Windows |
-| Android | Android 7.0 or newer; ARM or x86, 32-bit or 64-bit. Picture-in-picture needs 8.0 | emulators with 7.0, 8.0, 9 (TV) and 16; an Android handheld; a tablet with 14 and a phone with 15, on earlier builds | Android 6 and older |
+## Download
 
-There is no version for macOS or iOS. "Tried on" lists where it has been run; other versions that meet the needs should work.
+| Your device | Get |
+|---|---|
+| **Windows 10 or 11** (64-bit) | [Desktop releases](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true): the `setup.exe`, or the portable zip |
+| **Android 7+, Android TV, Google TV** | [Android releases](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true): the `universal.apk` |
 
-The Windows app keeps its core code in [`shared/`](shared). The [feature table](docs/FEATURES.md) shows what each app has.
+The Windows files are not code-signed. If Windows warns you, choose **More info**, then **Run anyway**.
 
-## Translations
+## Screenshots
 
-Adding a language takes one file and no programming. See [translating the Windows app](windows/docs/TRANSLATING.md) or [translating the Android app](android/TRANSLATING.md).
+<div align="center">
 
-## License
+<img src=".github/images/android-live.png" width="162" align="top" alt="Android phone: a live channel playing above the channel list">&nbsp;
+<img src=".github/images/android-tv.png" width="640" align="top" alt="Android TV: the channel list open over the video">
 
-The desktop code is under [GPL-3.0](LICENSE), and so is the Android app in `android/` ([licence](android/LICENSE)). Releases published earlier keep the licence they shipped with. See the third-party notices for [Windows](windows/THIRD-PARTY-NOTICES.md) and [Android](android/THIRD-PARTY-NOTICES.md).
+<sub>Android phone and Android TV. All channels and programmes in the screenshots are made up.</sub>
+
+</div>
+
+## More
+
+[**Read more**](READMORE.md): features in detail, privacy, tested devices, translations and licences.
+
+Guides: [Windows](windows/README.md) · [Android](android/README.md) · [feature table](docs/FEATURES.md)
