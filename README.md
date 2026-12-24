@@ -4,10 +4,15 @@
 
 # QuackTV
 
+[<img src="https://img.shields.io/badge/Download-Windows-2563C9?style=for-the-badge" height="36" alt="Download QuackTV for Windows">](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true)
+[<img src="https://img.shields.io/badge/Download-Android%20%2F%20TV-3DDC84?style=for-the-badge" height="36" alt="Download QuackTV for Android and Android TV">](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true)
+
+[<img src="https://storage.ko-fi.com/cdn/kofi2.png?v=3" height="36" alt="Support me on Ko-fi">](https://ko-fi.com/alexquack)
+
 **A free IPTV player with a TV guide, for Windows and Android. You bring the playlist.**
 
-[![Desktop download](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=desktop-v*&label=desktop&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true)
-[![Android download](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=android-v*&label=android&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true)
+[![Desktop version](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=desktop-v*&label=desktop&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true)
+[![Android version](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=android-v*&label=android&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-FFD23F)](LICENSE)
 
 [**Download**](#download) · [**Screenshots**](#screenshots) · [**Read more**](READMORE.md)
