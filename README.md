@@ -11,8 +11,6 @@
 
 **A free IPTV player with a TV guide, for Windows and Android. You bring the playlist.**
 
-[![Desktop version](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=desktop-v*&label=desktop&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true)
-[![Android version](https://img.shields.io/github/v/release/alexspbraz/QuackTV?filter=android-v*&label=android&color=2563C9)](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-FFD23F)](LICENSE)
 
 [**Download**](#download) · [**Screenshots**](#screenshots) · [**Read more**](READMORE.md)
