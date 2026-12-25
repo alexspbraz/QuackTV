@@ -1,10 +1,10 @@
 # What has been tested
 
-Version numbers below are from before the releases restarted at 1.0.0 in December 2026.
+The version numbers on this page are from before the releases restarted at 1.0.0 in December 2026.
 
-Dates: 2026-11-29 and 2026-11-30. Most of this was run on emulators (Android 16, x86_64: a TV image and a Pixel 7 image). The
-real tablet and phone sections say what was run on hardware. These tests were not run on a real TV or TV box, and
-multicast and audio passthrough are unproven.
+The tests were run on 2026-11-29 and 2026-11-30, most of them on emulators (Android 16, x86_64: a TV image and a Pixel 7 image). The
+sections on the real tablet and phone say what was run on hardware. Nothing was run on a real TV or TV box, and
+multicast and audio passthrough have not been tested.
 
 ## Playback (`PlaybackMatrixTest`, TV emulator)
 
@@ -40,9 +40,10 @@ All 7 device tests pass. Local files were served through the debugging connectio
 - MPEG-2 video is decoded in software by FFmpeg (the tablet has no MPEG-2 decoder).
 - AC3, E-AC3, DTS and MP2 audio use FFmpeg.
 - A public test playlist: unprotected channels play; DRM-protected ones show a message.
-- 50,000 channel import 19 s; 504,000 programme guide import 55 s (peak heap 108 MB); channel search 0.1 s;
-  programme search over the large guide 1.9 s (slow).
-- Live playback of TVI: 154 MB PSS. Picture-in-picture starts on Home. Side-rail layout, channel list and guide checked.
+- Importing 50,000 channels took 19 s, and a guide with 504,000 programmes 55 s (peak heap 108 MB). Channel search
+  took 0.1 s. Programme search over the large guide took 1.9 s, which is slow.
+- Live playback of TVI used 154 MB (PSS). Pressing Home starts picture-in-picture. The side-rail layout, channel list and
+  guide were checked.
 
 ## Real phone (Android 15, MediaTek, arm64; debug build)
 
@@ -52,22 +53,23 @@ All 7 device tests pass (UDP and RTP loopback only). Every file in the table abo
 - H.264, HEVC, VP9, MPEG-2 and MPEG-4 use MediaTek hardware decoders; AV1 uses dav1d.
 - AC3, E-AC3, DTS and MP2 audio use FFmpeg.
 - A public test playlist: unprotected channels play; DRM-protected ones show a message.
-- 50,000 channel import 14 s; 504,000 programme guide import 39 s; channel search 0.1 s; programme search 1.2 s.
-- Live playback of TVI: 248 MB PSS. Portrait live screen and picture-in-picture checked.
+- Importing 50,000 channels took 14 s, and a guide with 504,000 programmes 39 s. Channel search took 0.1 s and
+  programme search 1.2 s.
+- Live playback of TVI used 248 MB (PSS). The portrait live screen and picture-in-picture were checked.
 
 Android 15 denies audio focus to an app with nothing on screen, so the playback test opens the app first.
 
 ## Sections, categories and icon (TV emulator)
 
-Upgrading an install with data from the previous build kept it and sorted entries into the three sections. Tabs for
-Films & series and Radio & Music appear only when they have visible content. Edit categories was driven by remote.
-Entries are sorted by what the playlist says (`tvg-type`, `radio="true"`), then address, file type and category
-name, so a playlist that says nothing can be sorted wrongly. Films have a seek bar and resume where they were left (`ResumeTest`).
+Upgrading an install from the previous build kept its data and sorted the entries into the three sections. Tabs for
+Films & series and Radio & Music appear only when they have visible content. Edit categories was tested with a remote.
+Entries are sorted by what the playlist says (`tvg-type`, `radio="true"`), then by address, file type and category
+name, so entries can land in the wrong section if the playlist does not say what they are. Films have a seek bar and resume where they were left (`ResumeTest`).
 
 ## Language
 
-English and European Portuguese. A unit test fails if on-screen text has no Portuguese entry. Settings and home
-were looked at in Portuguese on the TV and phone emulators; other screens and error messages were not read on screen.
+English and European Portuguese. A unit test fails if on-screen text has no Portuguese entry. The Settings and home
+screens were checked in Portuguese on the TV and phone emulators; other screens and error messages were not.
 
 ## DRM
 
@@ -83,14 +85,14 @@ commercial provider.
 | Channel search / category query over 50,000 | about 100 ms |
 | Import guide: 504,000 programmes, 128 MB XML (6 MB gzip) | 126 to 154 s, peak heap 40 MB |
 | Programme search over that guide | 0.5 s |
-| 200 Down presses held on a 50,000 channel list | focus moved exactly 200 rows |
+| Down held for 200 presses in a list of 50,000 channels | focus moved exactly 200 rows |
 
-The plan's 15 s import target was not met in this debug build and has not been measured on a TV box.
+The target of importing 50,000 channels in 15 s was not met in this debug build. Import time has not been measured on a TV box.
 
 ## Release build (TV emulator)
 
-Cold start about 1.0 s; idle CPU 0% on Home; about 51 MB PSS while playing 720p HEVC (the emulator reports no
-graphics memory, so a real device will show more). APK per CPU type: 15 to 20 MB; universal: 58 MB.
+A cold start took about 1.0 s, CPU use was 0% when idle on Home, and playing 720p HEVC used about 51 MB (PSS; the emulator
+reports no graphics memory, so a real device will show more). The APKs per CPU type are 15 to 20 MB; the universal one is 58 MB.
 
 The signed 1.0.0 release APK was also run on the phone emulator: playlist and guide import, live HLS, HEVC with
 5.1 AC3 audio opened from another app, settings, diagnostics and backup export.
@@ -130,27 +132,27 @@ The emulator's `10.0.2.2` route corrupted 3 of 4 downloads of the same file. Use
 
 ## Version 1.0.0: stream properties, statistics and category buttons (Android 16 phone emulator, 2026-11-30)
 
-With the release build: stream properties and the statistics overlay on an H.264 MP4, a refused address given up after
-one retry, and Select all / Unselect all on three categories. Not tried on a TV with these, or on real hardware.
+Tested with the release build: stream properties and the statistics overlay on an H.264 MP4, giving up on a refused
+address after one retry, and Select all / Unselect all on three categories. None of this was tried on a TV or on real hardware.
 
 ## Category editor and picture-in-picture on TV (Android 16 phone emulator, 2026-11-30)
 
-Category search and ticking several were tried in portrait and, with the TV interface, in landscape. With the TV
-interface, Home gave no picture-in-picture window with the setting off and one with it on. Not tried on a real TV; the
-TV emulator used here has no picture-in-picture.
+Searching categories and ticking several at once were tried in portrait and, with the TV interface, in landscape. With the TV
+interface, pressing Home opened a picture-in-picture window only when the setting was on. This was not tried on a real TV,
+and the TV emulator used here has no picture-in-picture.
 
 ## Version 1.0.2 (emulator, 2026-12-06)
 
-On the Android TV emulator, with a test stream whose picture stops while the sound goes on: the picture was loaded
-again after about eight seconds, again after each later freeze, and given up after five reloads. A healthy stream was
-not reloaded, and neither was one playing as background sound with the app on the home screen. The Reload channel
-button (Right, then OK on a live channel) started the channel again and a new media session carried on. The video
-surface choice drew the picture with both kinds, in a debug and a release build. Not tried: a freeze that happens after
+This was tested on the Android TV emulator with a stream whose picture stops while the sound goes on. QuackTV reloaded it
+after about eight seconds and again after each later freeze, then gave up after five reloads. It did not reload a healthy
+stream, or one playing as background sound while the home screen was showing. The Reload channel
+button (Right, then OK on a live channel) started the channel again with a new media session. Both video
+surface settings showed the picture, in a debug and a release build. Not tried: a freeze that happens after
 the decoder has drawn the picture, channels with licensed playback, and any real TV or TV box.
 
 ## Version 1.0.1 (emulators, 2026-11-30)
 
-On the Android 16 phone emulator: Last channel, the sleep timer (with its time shortened for the test), the update
-notice (with a build numbered older than the release), and Stream information over an H.264 MP4. On the Android TV
+Tested on the Android 16 phone emulator: Last channel, the sleep timer (with its time shortened for the test), the update
+notice (with a build numbered older than the release), and Stream information over an H.264 MP4. Tested on the Android TV
 emulator: the remote's last-channel key, the new playback options reached with the arrows, and the update dialog.
 None of it was tried on real hardware.

@@ -7,8 +7,8 @@ There are two release lines, so one platform can be updated without touching the
 | Desktop (Windows) | `desktop-vX.Y.Z` | QuackTV Desktop X.Y.Z | setup.exe, win-x64.zip, SHA256SUMS.txt, and the video engine files |
 | Android | `android-vX.Y.Z` | QuackTV Android X.Y.Z | the universal APK, SHA256SUMS.txt, QuackTV-android-library-sources.tar |
 
-The README links to each line by searching the release page for "desktop" or "android". So do not write the other
-line's word in a release's title or notes, and check both links after publishing.
+The README links to each line by searching the release page for "desktop" or "android". So never write "android"
+in the title or notes of a desktop release, or "desktop" in those of an Android release. Check both links after publishing.
 
 ## Version numbers
 
@@ -19,9 +19,9 @@ line's word in a release's title or notes, and check both links after publishing
 
 1. `windows\tools\fetch-libmpv.ps1`, then `windows\build\publish.ps1`.
 2. Make `SHA256SUMS.txt` for the two downloads (`sha256sum`; the build script's own step needs PowerShell's `Get-FileHash`).
-3. Attach the engine files **to every release that first ships an engine**: the `mpv-dev-lgpl-…7z` that
-   `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. In the notes, say they are the video
-   engine's source and nobody needs to download them. A later release with the same engine may link to them instead,
+3. Attach the engine files **to every release that ships a new engine version**: the `mpv-dev-lgpl-…7z` that
+   `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. In the notes, say that these files are the video
+   engine's source and that users do not need to download them. A later release with the same engine may link to them instead,
    so do not delete the release that holds them.
 4. `gh release create desktop-vX.Y.Z --draft --title "QuackTV Desktop X.Y.Z" --notes-file notes.md <files>`
 
@@ -29,8 +29,8 @@ line's word in a release's title or notes, and check both links after publishing
 
 1. The signing key must be set up (`android/docs/BUILD.md`). Never commit it.
 2. From `android/`: `./gradlew :core:test :app:assembleRelease`, then `bash tools/engine-sources.sh`.
-3. Name `app-universal-release.apk` `QuackTV-X.Y.Z-android-universal.apk` and make `SHA256SUMS.txt` for it. The build also
-   makes one APK per processor; they are not released.
+3. Rename `app-universal-release.apk` to `QuackTV-X.Y.Z-android-universal.apk` and make `SHA256SUMS.txt` for it. The build also
+   makes one APK per processor type; do not release those.
 4. `gh release create android-vX.Y.Z --draft --title "QuackTV Android X.Y.Z" --notes-file notes.md <files>`
 
-Publish a draft only after downloading its files once and checking them.
+Before you publish a draft, download its files once and check them.

@@ -20,13 +20,13 @@ QuackTV for Windows is a native app that uses about 85 to 120 MB of memory while
 
 | | |
 |---|---|
-| Playlists | M3U and M3U8 from a web address or a file, or an Xtream Codes login, several at once, automatic refresh |
+| Playlists | M3U and M3U8 from a web address or a file, or an Xtream Codes login. You can add several, and they refresh automatically |
 | Films and series | a poster grid or a list; series grouped into shows, seasons and episodes |
-| Organising | Live TV, films and series, and radio in separate tabs, categories you can rename, move or hide, search, favourites in your own order, recently watched, continue watching, sort by name |
-| TV guide | XMLTV (plain, `.gz` or `.xz`), up to five guides per playlist, what's on now and next, a timeline, programme search, automatic channel matching you can correct, time correction |
-| Playback | HLS, MPEG-TS, UDP and video files, H.264, HEVC, AV1 and more on your graphics card, audio tracks, subtitles, automatic reconnect, seek and resume for films, stream information over the picture |
-| Reminders | for a programme that has not started: a message one minute before, while QuackTV is running |
-| Window | fullscreen, mini player, keep on top, channel up/down and number keys, dark, light or follow-Windows theme, six accent colours |
+| Organising | separate tabs for live TV, films and series, and radio; categories you can rename, move or hide; favourites in your own order; search, recently watched, continue watching and sorting by name |
+| TV guide | XMLTV (plain, `.gz` or `.xz`), up to five guides per playlist; what's on now and next, a timeline and programme search; automatic channel matching that you can correct; time correction |
+| Playback | HLS, MPEG-TS, UDP and video files; H.264, HEVC, AV1 and more, decoded on your graphics card; audio tracks and subtitles; automatic reconnect; seek and resume for films; stream information over the picture |
+| Reminders | a message one minute before a programme starts, if QuackTV is running |
+| Window | fullscreen, mini player and keep on top; channel up/down and number keys; a dark theme, a light theme or the same as Windows; six accent colours |
 | Backup | save your setup to a file and restore it here or on Android |
 | Languages | English and Portuguese (Portugal) |
 
@@ -40,7 +40,7 @@ Playback uses [mpv](https://mpv.io) and FFmpeg. RTP, RTSP and RTMP addresses are
 
 ## Graphics cards
 
-Video is decoded on the graphics card through Direct3D 11, which NVIDIA, AMD and Intel drivers provide. With more than one card, Settings, **Graphics card**, picks which. When the card can't decode a stream, the processor does it, and the control bar says **Software decoding**. This was tried on an NVIDIA GeForce RTX 4060 Ti, on AMD Radeon integrated graphics and on Intel Iris Xe (H.264, HEVC and AV1 files, HLS and UDP streams).
+Video is decoded on the graphics card through Direct3D 11, which NVIDIA, AMD and Intel drivers provide. If you have more than one card, choose which to use under **Settings**, **Graphics card**. When the card can't decode a stream, the processor does it instead, and the control bar says **Software decoding**. This was tried on an NVIDIA GeForce RTX 4060 Ti, on AMD Radeon integrated graphics and on Intel Iris Xe (H.264, HEVC and AV1 files, HLS and UDP streams).
 
 ## Which Windows
 
@@ -65,7 +65,7 @@ With the zip:
 1. Right-click it, choose **Extract All**, and pick a folder you can write to (not `Program Files`).
 2. Run `QuackTV.exe`. Your settings and playlists are kept in the `data` folder beside it.
 
-Windows may say "Windows protected your PC" because QuackTV is not code-signed. If you got the file from this page, choose **More info**, then **Run anyway**. To check it first, compare this with `SHA256SUMS.txt` from the release:
+Windows may say "Windows protected your PC" because QuackTV is not code-signed. If you got the file from this page, choose **More info**, then **Run anyway**. To check the file first, run this command and compare its result with `SHA256SUMS.txt` from the release:
 
 ```powershell
 Get-FileHash .\QuackTV-x.y.z-setup.exe
@@ -74,18 +74,18 @@ Get-FileHash .\QuackTV-x.y.z-setup.exe
 ## First steps
 
 1. Click **+** and paste your M3U playlist address, or choose a file. With an Xtream Codes account, choose **Xtream login** and enter the server, user name and password.
-2. For a TV guide, open **More options** and paste its XMLTV address into **Guide addresses or files**, one a line if you have several (up to five; for a channel in more than one, the first wins). Left empty, QuackTV uses the one your playlist names, if it can read it.
+2. For a TV guide, open **More options** and paste its XMLTV address into **Guide addresses or files**. You can enter up to five, one per line; if a channel is in more than one, the first is used. If you leave the box empty, QuackTV uses the guide your playlist names, if it can read it.
 3. Double-click a channel.
 
-Right-click a channel to favourite it, hide it, move it or fix its guide match. Press **Ctrl+G** for the TV guide.
+Right-click a channel to add it to your favourites, hide it, move it or fix its guide match. Press **Ctrl+G** for the TV guide.
 
-The options button (the sliders), or a right click on the video, has **Last channel**, a **Sleep timer** (30, 60 or 90 minutes), the audio and subtitle tracks, the picture shape, **Stream information**: format, codecs, resolution, frame rate, dropped and late frames, audio/video offset and buffered seconds, updated over the picture.
+Click the options button (the sliders) or right-click the video for **Last channel**, a **Sleep timer** (30, 60 or 90 minutes), the audio and subtitle tracks, the picture shape and **Stream information**. Stream information appears over the picture and keeps updating. It shows the format, codecs, resolution, frame rate, dropped and late frames, audio/video offset and buffered seconds.
 
-The tabs above the categories separate **Live TV**, **Films**, **Radio** and **All**. Films and Radio appear only if the playlist has some. In **Edit categories** you can untick what you don't want to see (**Select all** and **Unselect all** act on the categories listed, so search first to change only some), rename categories (two with the same name merge) and move them between tabs. Your changes stay after a playlist refresh. QuackTV guesses the type from the playlist, so move anything it gets wrong.
+The tabs above the categories are **Live TV**, **Films**, **Radio** and **All**. Films and Radio appear only if the playlist has any. In **Edit categories** you can untick what you don't want to see, rename categories and move them between tabs. **Select all** and **Unselect all** act only on the categories listed, so search first to change just some of them. If you give two categories the same name, they merge. Your changes stay after a playlist refresh. QuackTV works out from the playlist which tab each entry belongs in; if it gets one wrong, move it.
 
-**Films** shows posters; **Grid** and **List** switch the view, and with logos turned off the posters are titles only. A playlist with series also has **Films** and **Series**. In Series, open a show, then a season, then an episode; the arrow button (or Backspace) goes back. In an M3U playlist, entries named like `Show S01E02` are grouped into that show. An Xtream show's episodes are downloaded when you first open it, and downloaded again at each refresh if you have a favourite, a watched episode or a film position in it. Search finds episodes already downloaded.
+The **Films** tab shows posters. **Grid** and **List** switch the view, and if logos are turned off you see titles instead of posters. If the playlist has series, the tab also has **Films** and **Series** buttons. In Series, open a show, then a season, then an episode; the arrow button (or Backspace) goes back. In an M3U playlist, entries named like `Show S01E02` are grouped into that show. An Xtream show's episodes are downloaded when you first open it. They are downloaded again at each refresh if you have a favourite, a watched episode or a saved position in that show. Search only finds episodes that have been downloaded.
 
-To be told when a programme starts, choose it in the guide below the video, or in the TV guide, and press **Remind me**. One minute before, QuackTV asks whether to watch it and flashes its taskbar button. Reminders only appear while QuackTV is running; the bell button lists them and cancels them. They are not part of a backup, and changing the guide time correction does not move reminders already set.
+To be told when a programme starts, choose it in the guide below the video, or in the TV guide, and press **Remind me**. One minute before, QuackTV asks whether to watch it and flashes its taskbar button. Reminders only appear while QuackTV is running; use the bell button to see or cancel them. They are not part of a backup, and changing the guide time correction does not move reminders already set.
 
 <details>
 <summary>Keyboard and mouse</summary>
@@ -96,7 +96,7 @@ Main window, when not typing in a box:
 |---|---|
 | Space | Play or pause |
 | S | Stop |
-| L | Back to the last channel watched before this one |
+| L | Go back to the channel you watched before this one |
 | M | Mute |
 | + / - | Volume |
 | Left / Right | Back or forward 10 seconds (films and files) |
@@ -108,7 +108,7 @@ Main window, when not typing in a box:
 | 0-9 | Go to a channel number: the playlist's number, otherwise the position in the list |
 | F, F11 | Fullscreen |
 | Ctrl+M | Mini player |
-| Ctrl+T | Keep the window on top, on or off |
+| Ctrl+T | Turn keep on top on or off |
 | Esc | Leave fullscreen or the mini player |
 | Ctrl+O | Open a file or playlist |
 | Ctrl+F | Search channels |
@@ -143,27 +143,27 @@ Limits of this player:
 
 - The license server and the stream must use https, and the stream's server must allow web players (CORS). Some providers do not.
 - It has software-level protection only, so a provider may refuse it or send a lower picture quality.
-- No audio or subtitle track menu, picture shapes or speed control, and no resume.
+- It has no audio or subtitle track menu, picture shapes, speed control or resume.
 - It has been tried with public Widevine test streams, not with a commercial provider; PlayReady has not been tried.
 
 ## Limits
 
 - QuackTV comes with no channels or content. Use playlists and streams you have the right to watch.
 - Without a license entered for the playlist, DRM-protected channels don't play. They show a lock.
-- A live stream that was playing and then fails or goes silent for 15 seconds is reconnected up to five times. A stream that keeps dying within two minutes is given up after those five. A stream that never opens is retried once and then reported as unreachable. A live channel whose picture freezes while the sound goes on is loaded again.
+- A live stream that was playing and then fails or goes silent for 15 seconds is reconnected up to five times. If it keeps dropping within two minutes, QuackTV gives up after those five. A stream that never opens is retried once and then reported as unreachable. A live channel whose picture freezes while the sound goes on is reloaded.
 - Seeking and speed control work for films, episodes and local files, not live channels.
-- The reload after a frozen picture has been tried with test streams on Windows 11, not with a real provider. It cannot see a freeze that happens after the engine has drawn the picture.
+- The reload after a frozen picture has been tried with test streams on Windows 11, not with a real provider. QuackTV cannot detect a freeze that happens after the playback engine has drawn the picture.
 - In the author's tests, memory during 1080p playback was about 310 to 330 MB.
 
 ## Privacy
 
-QuackTV connects to the addresses in your playlists and guides, including the logo addresses they contain. You can turn logos off in Settings. If you switch on **Check for new versions on start**, it also asks GitHub for the list of releases, at most once a day. It is off until you do.
+QuackTV connects to the addresses in your playlists and guides, including the logo addresses they contain. You can turn logos off in Settings. If you switch on **Check for new versions on start**, it also asks GitHub for the list of releases, at most once a day. This is off by default.
 
-Data is stored in `%LOCALAPPDATA%\QuackTV`, or in `data\` beside the program for the portable zip. Playlist and guide addresses are encrypted for your Windows account. Individual stream addresses are not encrypted, and with many providers they contain your password, so treat the database file as private. Resume positions are saved against a fingerprint of the address.
+Data is stored in `%LOCALAPPDATA%\QuackTV`, or in `data\` beside the program for the portable zip. Playlist and guide addresses are encrypted for your Windows account. Individual stream addresses are not encrypted, and with many providers they contain your password, so treat the database file as private. Resume positions are saved with a fingerprint of the stream address, not the address itself.
 
-A stream from an `https` address whose security certificate does not check out is refused. If your provider's certificate is broken, you can switch **Check stream security certificates** off in Settings; someone on your network could then pose as the server and read your login.
+A stream from an `https` address whose security certificate is not valid is refused. If your provider's certificate is broken, you can switch **Check stream security certificates** off in Settings, but someone on your network could then pose as the server and read your login.
 
-Logs are kept for a week. They shorten every address to the server name and file type.
+Logs are kept for a week. Every address in them is shortened to the server name and file type.
 
 Playlists are treated as untrusted. A playlist from the web can only point at network streams, no playlist can point at a network share, and the only request headers taken from a playlist are User-Agent, Referer, Origin and Cookie.
 

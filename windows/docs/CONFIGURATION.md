@@ -12,21 +12,21 @@
 |---|---|
 | `quacktv.db` | playlists, channels, your category changes, favourites, hidden items, history, resume positions, reminders, programme guide |
 | `settings.json` | everything in the Settings window, window position, volume |
-| `logs\` | one file a day, kept for 7 days |
+| `logs\` | one file per day, kept for 7 days |
 | `logos\` | cached channel logos |
 | `temp\` | downloads in progress |
 
-To move or back up your library, close QuackTV and copy the whole folder. Playlist and guide addresses are encrypted for your Windows account, so on another PC or account you have to enter them again (edit each playlist). Stream addresses inside the database are not encrypted.
+To move or back up your library, close QuackTV and copy the whole folder. Playlist and guide addresses are encrypted for your Windows account, so on another PC or account you have to edit each playlist and enter them again. Stream addresses inside the database are not encrypted.
 
 ## Per playlist (the edit button)
 
 | Setting | Meaning |
 |---|---|
-| M3U address or file / Xtream login | which of the two the playlist is |
+| M3U address or file / Xtream login | the type of playlist |
 | Address or file | M3U: an `http` or `https` address, or a local file |
 | Server, Username, Password | Xtream: the provider's address (`host:port` is enough) and your account; the guide comes from the same server unless you give one |
 | Automatic refresh | never, or every 6, 12 or 24 hours |
-| Guide addresses or files | up to five XMLTV addresses or files, one a line, plain, `.gz` or `.xz`; for a channel in more than one, the first wins; empty uses the ones the playlist names |
+| Guide addresses or files | up to five XMLTV addresses or files, one per line (plain, `.gz` or `.xz`). If a channel is in more than one, the first is used. If empty, QuackTV uses the ones the playlist names |
 | Guide update | only when asked, or every 6, 12 or 24 hours |
 
 ## settings.json
@@ -48,7 +48,7 @@ Edit it only while QuackTV is closed. If the file is damaged, QuackTV starts wit
 | `PosterGrid` | `true`; `false` shows films and series as a list |
 | `SubtitlePercent` | `100`, from `50` to `300` |
 | `AutoReconnect` | `true` |
-| `SwitchVersions` | `true`; tries another version of a live channel that fails |
+| `SwitchVersions` | `true`; if a live channel fails, tries another version of it |
 | `VerifyCertificates` | `true`; `false` accepts streams with a bad security certificate |
 | `SortByName` | `false` |
 | `GuideOffsetHours` | `0`, from `-12` to `12` |

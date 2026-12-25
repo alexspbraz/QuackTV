@@ -4,8 +4,8 @@ Run the commands on this page from the `android` folder.
 
 ## Tools
 
-Android Studio (its bundled Java is used), SDK Platform 37.2, build-tools 36, platform-tools. Point `JAVA_HOME` at
-`C:\Program Files\Android\Android Studio\jbr` and create `local.properties` with `sdk.dir=...` if Studio has not.
+You need Android Studio (the build uses its bundled Java), SDK Platform 37.2, build-tools 36 and platform-tools. Point `JAVA_HOME` at
+`C:\Program Files\Android\Android Studio\jbr` and create `local.properties` with `sdk.dir=...` if Android Studio has not created it.
 
 ## Build
 
@@ -18,7 +18,7 @@ Android Studio (its bundled Java is used), SDK Platform 37.2, build-tools 36, pl
 
 ## Signing a release
 
-Make a key once and keep it somewhere safe outside the repository. Losing it means existing installs cannot be updated.
+Make a key once and keep it somewhere safe outside the repository. If you lose it, you cannot update existing installs.
 
 ```
 keytool -genkeypair -v -keystore C:\keys\quacktv.jks -alias quacktv -keyalg RSA -keysize 4096 -validity 10000
@@ -43,7 +43,7 @@ Without that file, release APKs are built unsigned and will not install.
 
 1. Enable Developer options (tap the build number 7 times) and USB or wireless debugging.
 2. `adb connect <ip>:<port>` (wireless debugging may ask for `adb pair` first).
-3. `adb install app-arm64-v8a-release.apk` (older boxes: `armeabi-v7a`; unsure: `universal`).
+3. `adb install app-arm64-v8a-release.apk` (for older boxes, `armeabi-v7a`; if unsure, `universal`).
 
 TV boxes also accept the APK through "Send files to TV" or a downloader app.
 
@@ -57,13 +57,13 @@ adb reverse tcp:8780 tcp:8780
 adb logcat -d -s MATRIX:I TIMING:I            # codec matrix and timings
 ```
 
-For a real device generate the fixtures with `--host <PC address>:8780`, start the streams with
-`-Bind 0.0.0.0 -Udp 239.1.1.1:1234 -Rtp 239.1.1.2:5000`, allow TCP 8780 through the firewall and pass
+For a real device, generate the fixtures with `--host <PC address>:8780`, start the streams with
+`-Bind 0.0.0.0 -Udp 239.1.1.1:1234 -Rtp 239.1.1.2:5000`, allow TCP 8780 through the firewall, and pass
 `-Pandroid.testInstrumentationRunnerArguments.host=<PC address>:8780`.
 
 Note that `connectedDebugAndroidTest` uninstalls the debug app afterwards.
 
 ## Google Play, if wanted later
 
-Target API 36, TV banner and leanback launcher are in place. Still needed: a privacy policy ("no data collected"),
-store listing that says the app contains no content, TV screenshots, and the source offer the GPL requires.
+The target API (36), the TV banner and the leanback launcher entry are in place. Still needed: a privacy policy ("no data collected"),
+a store listing that says the app contains no content, TV screenshots, and the source offer the GPL requires.

@@ -35,7 +35,7 @@
 
 | Your device | Get |
 |---|---|
-| **Windows 10 or 11** (64-bit) | [Desktop releases](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true): the `setup.exe`, or the portable zip |
+| **Windows 10 or 11** (64-bit) | [Desktop releases](https://github.com/alexspbraz/QuackTV/releases?q=desktop&expanded=true): the `setup.exe` installer or the portable zip |
 | **Android 7+, Android TV, Google TV** | [Android releases](https://github.com/alexspbraz/QuackTV/releases?q=android&expanded=true): the `universal.apk` |
 
 The Windows files are not code-signed. If Windows warns you, choose **More info**, then **Run anyway**.

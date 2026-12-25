@@ -9,11 +9,11 @@ QuackTV reads M3U playlists (an address or a file) and Xtream Codes logins. You 
 ## Watching
 
 - TV guide with programme reminders.
-- Films and series are grouped, with their posters.
-- Go back to the last channel, set a sleep timer, or lay the stream information over the picture.
-- If a live channel fails, QuackTV tries another quality of it from the same playlist. If none plays, it refreshes the playlist and tries again. You can turn this off in Settings.
-- A live channel whose picture freezes while the sound goes on is loaded again while automatic reconnect is on (it is by default). A stream that cannot be reached says so.
-- On Android, a phone can send what it plays to QuackTV on an Android TV (switch it on in that TV's Settings and type its code once), or to Google Cast. Some IPTV streams do not play on a Chromecast.
+- Films and series are shown with their posters, and series are grouped into shows, seasons and episodes.
+- Go back to the last channel, set a sleep timer, or show the stream information over the picture.
+- If a live channel fails, QuackTV tries the same channel in another quality, if the playlist has one. If none of them plays, it refreshes the playlist and tries again. You can turn this off in Settings.
+- If a live channel's picture freezes while the sound goes on, QuackTV reloads the channel. This is part of automatic reconnect, which is on by default. If a stream cannot be reached, QuackTV tells you.
+- On Android, you can send what is playing on your phone to a TV. This works with QuackTV on an Android TV (switch it on in QuackTV's Settings on the TV, then type the TV's code on the phone once) and with Google Cast. Some IPTV streams do not play on a Chromecast.
 
 ## Look and language
 
@@ -21,16 +21,16 @@ Dark and light themes, six accent colours, English and European Portuguese.
 
 ## Privacy
 
-QuackTV needs no account and sends no telemetry. It can tell you about a newer version if you switch that on, which asks GitHub once a day. On Android you can also switch on a report of the channel, programme and playback problems to your own server; it is off by default.
+QuackTV needs no account and sends no telemetry. You can switch on a check for new versions, which asks GitHub once a day. On Android, QuackTV can also report the channel, programme and playback problems to your own server; this is off by default.
 
 ## Where it runs
 
 | | Needs | Tried on | Doesn't run on |
 |---|---|---|---|
 | Windows | Windows 10 or 11, 64-bit (Intel or AMD) | Windows 11 | Windows 7 and 8.1, 32-bit Windows |
-| Android | Android 7.0 or newer; ARM or x86, 32-bit or 64-bit. Picture-in-picture needs 8.0 | emulators with 7.0, 8.0, 9 (TV) and 16; an Android handheld; a tablet with 14 and a phone with 15, on earlier builds | Android 6 and older |
+| Android | Android 7.0 or newer; ARM or x86, 32-bit or 64-bit. Picture-in-picture needs 8.0 | emulators with Android 7.0, 8.0, 9 (TV) and 16; an Android handheld; and, with earlier builds, a tablet with Android 14 and a phone with Android 15 | Android 6 and older |
 
-There is no version for macOS or iOS. "Tried on" lists where it has been run; other versions that meet the needs should work.
+There is no version for macOS or iOS. "Tried on" lists the systems QuackTV has been run on. Other versions that meet the requirements should also work.
 
 ## Guides and source code
 
@@ -40,7 +40,7 @@ There is no version for macOS or iOS. "Tried on" lists where it has been run; ot
 | [`android/`](android/README.md) | the Android, Android TV and Google TV app |
 | [`shared/`](shared) | the Windows app's core code |
 
-The [feature table](docs/FEATURES.md) shows what each app has.
+The [feature table](docs/FEATURES.md) compares the two apps.
 
 ## Translations
 

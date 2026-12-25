@@ -1,6 +1,6 @@
 # Add a language
 
-This page is about the Android app; Windows has [its own](../windows/docs/TRANSLATING.md). You need one file and no programming.
+This page is about the Android app; Windows has [its own page](../windows/docs/TRANSLATING.md). You need one file and no programming.
 
 1. Copy [`docs/translation-template.json`](docs/translation-template.json) to
    `android/app/src/main/assets/lang/<code>.json`. The code is the usual language tag: `es-ES`, `fr-FR`, `de-DE`, `pt-BR`,
@@ -16,7 +16,7 @@ The app finds the new file by itself and lists it under **Settings → Language*
 
 ## Rules
 
-- Keep every `%s`. It is replaced by a number or a name, and there must be as many as in the English. You may move it
+- Keep every `%s`. It is replaced by a number or a name, and there must be as many as in the English text. You may move it
   within the sentence.
 - `\n` is a line break.
 - Keep the symbols at the start of some entries (`▶ ✎ ＋ ◀ ▼`).
@@ -29,8 +29,8 @@ The app finds the new file by itself and lists it under **Settings → Language*
 
 ## The check
 
-Every pull request runs automatically and fails if a file is not valid JSON, has no `_name`, contains text the app
-does not use, or loses a `%s`. To run it yourself, from the `android` folder: `./gradlew :core:test`.
+A check runs automatically on every pull request. It fails if a file is not valid JSON, has no `_name`, contains text the app
+does not use, or is missing a `%s`. To run it yourself, from the `android` folder: `./gradlew :core:test`.
 
 ## For maintainers: adding new text to the app
 

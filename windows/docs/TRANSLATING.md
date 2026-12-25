@@ -1,6 +1,6 @@
 # Translating QuackTV
 
-This page covers the Windows app; Android has [its own](../../android/TRANSLATING.md). A language is one file. You don't need to program, or to install anything to write it.
+This page covers the Windows app; Android has [its own page](../../android/TRANSLATING.md). A language is one file. You don't need to know programming, or install anything, to write one.
 
 ## Add a language
 
@@ -25,9 +25,9 @@ You can do all of this on GitHub in your browser. Open `template.json`, copy it,
 ## Rules
 
 - Keep `{0}`, `{1}` and `{0:N0}` exactly as written. They are replaced with names and numbers, and you can move them within the sentence.
-- `_` marks a keyboard shortcut letter (Alt and that letter), as in `_Save`. Put it before a letter of your word, and try not to use one letter twice in the same window.
+- `_` marks a keyboard shortcut letter (Alt and that letter), as in `_Save`. Put it before a letter in your translation, and try not to use the same letter twice in one window.
 - Keep `\n`, `…` and key names such as `Ctrl+F`.
-- If you're unsure of a line, leave it empty. It shows in English, and a partly finished translation is welcome.
+- If you're unsure of a line, leave it empty and it will show in English. Partly finished translations are welcome.
 - Keep labels short. Tabs and buttons have little room.
 - Don't change the English on the left.
 
@@ -45,4 +45,4 @@ Edit the file and open a pull request. Say briefly what sounded wrong.
 
 ## For developers
 
-Write English in code as `L.T("...")` or `L.F("... {0}", value)`, and in XAML as `{l:T '...'}`. Add the same key to `template.json` (left empty) and to `pt-PT.json`. The tests fail until both match. Other languages show the English until someone translates it.
+Write English in code as `L.T("...")` or `L.F("... {0}", value)`, and in XAML as `{l:T '...'}`. Add the same key to `template.json` (left empty) and to `pt-PT.json`. The tests fail until both match. Other languages show the English text until someone translates it.
