@@ -931,7 +931,7 @@ private fun ReportDialog(vm: AppViewModel, now: String, onDismiss: () -> Unit) {
     }
     Sheet(tr("Report to your server"), onDismiss, confirm = { TextButton({ save() }, Modifier.focusRing(20.dp)) { Text(tr("Save")) } }) {
         Column {
-            Text(tr("The server is sent the channel, programme and playback problems. Playlist addresses are never sent."))
+            Text(tr("Your server receives the device name, a random ID, the app version, the time and what is playing: channel, group, programme, state and any problem. Playlist addresses are never sent."))
             Field(text, tr("Server address"), Modifier.focusRequester(first), address = true, onDone = { save() }) { text = it }
             if (wrong) Text(tr("The address must start with http:// or https://."), Modifier.announced(), color = MaterialTheme.colorScheme.primary)
             else Text(tr("Leave it empty to send nothing."))

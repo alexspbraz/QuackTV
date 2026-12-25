@@ -38,7 +38,7 @@ Get the APK from the [Android releases](https://github.com/alexspbraz/QuackTV/re
 **App**
 
 - An interface for phones and tablets with picture-in-picture and gestures, and a separate one for TVs that needs only the remote. On a TV, picture-in-picture is off unless you switch it on in Settings
-- Report to your server (Settings, off by default): sends the channel, programme and playback problems to an address you enter, every minute and whenever something changes. Playlist addresses are never sent. QuackTV does not tell the person watching that it is reporting
+- Report to your server (Settings, off by default): sends the device name, a random ID, the app version, the time, the channel and its group, the programme, the playback state and any problem to an address you enter. It does this every minute and whenever something changes. Playlist and stream addresses are never sent. QuackTV does not tell the person watching that it is reporting
 - Play on a TV from your phone, either with QuackTV on an Android TV or with Google Cast. For QuackTV on a TV, switch on "Let phones play on this TV" in the TV's QuackTV Settings and type its code on the phone once; QuackTV must be open on the TV. Some IPTV streams do not play on Google Cast. Other devices on your network can ask a Google Cast device what it is playing, including the stream address and any login in it
 - A dark theme, a light theme or the same as the device, on TVs too, and six accent colours
 - English and European Portuguese (Settings → Language); [add your language](TRANSLATING.md) with one file

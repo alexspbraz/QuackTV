@@ -21,7 +21,7 @@ Dark and light themes, six accent colours, English and European Portuguese.
 
 ## Privacy
 
-QuackTV needs no account and sends no telemetry. You can switch on a check for new versions, which asks GitHub once a day. On Android, QuackTV can also report the channel, programme and playback problems to your own server; this is off by default.
+QuackTV needs no account and sends no telemetry. You can switch on a check for new versions, which asks GitHub once a day. On Android, QuackTV can also tell your own server what is playing, along with the device name, a random ID and the app version. This is off by default.
 
 ## Where it runs
 

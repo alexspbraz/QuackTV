@@ -252,7 +252,7 @@
   "Play an address": "",
   "Address": "",
   "Report to your server": "",
-  "The server is sent the channel, programme and playback problems. Playlist addresses are never sent.": "",
+  "Your server receives the device name, a random ID, the app version, the time and what is playing: channel, group, programme, state and any problem. Playlist addresses are never sent.": "",
   "The address must start with http:// or https://.": "",
   "Leave it empty to send nothing.": "",
   "Select several": "",

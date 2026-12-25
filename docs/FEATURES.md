@@ -59,7 +59,7 @@ They list what each app can do, not what has been tested. For that, see the [Win
 | Last channel: go back to the one watched before | yes (L) | yes (playback options; the remote's last-channel button) |
 | Sleep timer: 30, 60 or 90 minutes | yes | yes |
 | Small floating player | mini player | picture-in-picture (on a TV, off until switched on) |
-| Report to your own server: channel, programme and playback problems, sent to an address you enter; off by default | no | yes |
+| Report to your own server: what is playing, playback problems, device name, a random ID and app version, sent to an address you enter; off by default | no | yes |
 | Play on a TV from a phone, with QuackTV on an Android TV (switch it on there and type its code once) or with Google Cast | no | yes; Google Cast only plays streams that Google's player can handle (HLS and MP4, not plain .ts) |
 
 ## App

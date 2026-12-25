@@ -252,7 +252,7 @@
   "Play an address": "Reproduzir um endereço",
   "Address": "Endereço",
   "Report to your server": "Enviar estado para o seu servidor",
-  "The server is sent the channel, programme and playback problems. Playlist addresses are never sent.": "O servidor recebe o canal, o programa e os problemas de reprodução. Os endereços das listas nunca são enviados.",
+  "Your server receives the device name, a random ID, the app version, the time and what is playing: channel, group, programme, state and any problem. Playlist addresses are never sent.": "O seu servidor recebe o nome do dispositivo, um identificador aleatório, a versão da aplicação, a hora e o que está a dar: canal, grupo, programa, estado e eventuais problemas. Os endereços das listas nunca são enviados.",
   "The address must start with http:// or https://.": "O endereço tem de começar por http:// ou https://.",
   "Leave it empty to send nothing.": "Deixe em branco para não enviar nada.",
   "Select several": "Selecionar várias",
