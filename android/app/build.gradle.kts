@@ -67,6 +67,8 @@ android {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    // Security floor: Media3 asks for an older Guava.
+    constraints { implementation("com.google.guava:guava:33.7.2-android") }
     coreLibraryDesugaring(libs.desugar)
     // The migration test helper needs a newer one than the app resolves, and the test APK must match the debug app.
     constraints { implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1") }
