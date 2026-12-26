@@ -8,6 +8,10 @@ using Xunit.Abstractions;
 
 namespace QuackTV.Tests;
 
+// Without the definition a collection only takes turns with itself, and the rest of the tests still run beside it.
+[CollectionDefinition("Memory and timing", DisableParallelization = true)]
+public sealed class MemoryAndTiming;
+
 [Collection("Memory and timing")] // measured one at a time
 public sealed class XtreamTests : IDisposable
 {

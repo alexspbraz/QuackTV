@@ -140,6 +140,11 @@ public sealed class ReminderTests : IDisposable
         return new LibraryViewModel(_library, new PlaylistService(_library, http, _dir), new EpgService(_library, http, _dir), played.Add);
     }
 
+    // The app runs these continuations one at a time on its UI thread; without that, a late guide load from
+    // choosing the channel can land in the middle of the test and choose the programme again.
+    private static Task OnOneThread(Func<Task> test) => Task.Factory.StartNew(test, CancellationToken.None,
+        TaskCreationOptions.None, new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler).Unwrap();
+
     private void Guide()
     {
         var now = DateTimeOffset.UtcNow;
@@ -150,7 +155,7 @@ public sealed class ReminderTests : IDisposable
     }
 
     [Fact]
-    public async Task The_guide_panel_offers_it_for_what_has_not_started()
+    public Task The_guide_panel_offers_it_for_what_has_not_started() => OnOneThread(async () =>
     {
         Guide();
         var model = Model([]);
@@ -173,10 +178,10 @@ public sealed class ReminderTests : IDisposable
         model.SelectedChannel = model.Channels[1]; // no guide
         await model.ShowGuideAsync();
         Assert.False(model.CanRemind);
-    }
+    });
 
     [Fact]
-    public async Task The_timeline_offers_it_too_and_shares_the_list()
+    public Task The_timeline_offers_it_too_and_shares_the_list() => OnOneThread(async () =>
     {
         Guide();
         var model = Model([]);
@@ -191,7 +196,7 @@ public sealed class ReminderTests : IDisposable
 
         Assert.Equal("Remove reminder", timeline.RemindLabel);
         Assert.Equal("Next up", model.Reminders.Pending.Single().Title);
-    }
+    });
 
     [Fact]
     public async Task Watching_switches_playlist_and_plays_the_channel()
