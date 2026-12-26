@@ -73,7 +73,7 @@ Get-FileHash .\QuackTV-x.y.z-setup.exe
 
 ## First steps
 
-1. Click **+** and paste your M3U playlist address, or choose a file. With an Xtream Codes account, choose **Xtream login** and enter the server, user name and password.
+1. Click **+** and paste your M3U playlist address, or choose a file. With an Xtream Codes account, choose **Xtream login** and enter the server, username and password.
 2. For a TV guide, open **More options** and paste its XMLTV address into **Guide addresses or files**. You can enter up to five, one per line; if a channel is in more than one, the first is used. If you leave the box empty, QuackTV uses the guide your playlist names, if it can read it.
 3. Double-click a channel.
 

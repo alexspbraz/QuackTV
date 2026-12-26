@@ -47,7 +47,7 @@ They list what each app can do, not what has been tested. For that, see the [Win
 | The playing channel is marked in the list | yes | yes |
 | Automatic reconnect, which you can turn off; it gives up after five tries if the stream keeps dropping within two minutes | yes | yes |
 | If a live channel fails for good, QuackTV plays the same channel in another quality from the same playlist (such as "TVI HD" or "TVI SD"). It tries each one once, HD first and 4K last. If none plays, it refreshes the playlist and tries the channel again, at most once in 15 minutes. You can turn this off | yes | yes |
-| Start when the computer or device starts; off by default (Android 10 and later also needs the "draw over other apps" permission) | yes | yes |
+| Start when the computer or device starts; off by default (Android 10 and later also need the "draw over other apps" permission) | yes | yes |
 | Close after 2 to 30 minutes with nothing playing and no key pressed, which returns the TV to its home screen; off by default | no | on TV |
 | A stream that never opens is reported as unreachable after one retry | yes | yes |
 | A live channel whose picture freezes while the sound goes on is loaded again | yes, with automatic reconnect on | yes, with automatic reconnect on |

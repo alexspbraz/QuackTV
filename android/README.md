@@ -55,7 +55,7 @@ QuackTV uses the device's own protection modules, so what works depends on the d
 
 ## Phones, tablets and TV boxes
 
-QuackTV uses the device's own hardware video decoders, so it is not tied to any one make of graphics chip (Qualcomm Adreno, Arm Mali (in MediaTek, Exynos and Tensor chips), Samsung Xclipse or PowerVR). If a decoder can't handle a stream, QuackTV falls back to software decoding. The real devices tried so far are one with a Qualcomm chip and one with a MediaTek chip. **Settings, Diagnostics** lists what yours can decode.
+QuackTV uses the device's own hardware video decoders, so it is not tied to any one make of graphics chip, whether Qualcomm Adreno, Arm Mali (in MediaTek, Exynos and Tensor chips), Samsung Xclipse or PowerVR. If a decoder can't handle a stream, QuackTV falls back to software decoding. The real devices tried so far are one with a Qualcomm chip and one with a MediaTek chip. **Settings, Diagnostics** lists what yours can decode.
 
 ## Remote control (live TV)
 
