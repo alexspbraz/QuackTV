@@ -254,13 +254,17 @@ public sealed class Library
     private const int RecentLimit = 100;
     private const int SearchLimit = 200;
     private const int SchemaVersion = 8;
+    private const int MaxChannels = 1_000_000;
     private readonly string _connection;
+    // Imports take turns: SQLite has one writer, and a second import would give up waiting for a long first one.
+    private readonly Lock _imports = new();
     private readonly Secrets _secrets;
 
     public Library(string path)
     {
         _secrets = new Secrets();
-        _connection = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true }.ToString();
+        // The time-out is for small writes, which wait while an import runs.
+        _connection = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, DefaultTimeout = 180 }.ToString();
         using var db = Open();
         Command(db, "PRAGMA journal_mode=WAL").ExecuteNonQuery(); // not allowed inside a transaction
         using var transaction = db.BeginTransaction(); // a half-applied upgrade must not stay behind
@@ -313,13 +317,18 @@ public sealed class Library
 
     /// <summary>Swaps in a new channel list atomically. An empty or failing source leaves the old one in place.</summary>
     /// <param name="keepShows">Xtream shows whose stored episodes stay, because they could not be fetched again.</param>
+    /// <param name="keepFilms">The same for all Xtream films.</param>
+    /// <param name="keepSeries">The same for all Xtream shows and their episodes.</param>
     public int ReplaceChannels(long playlistId, IEnumerable<ChannelEntry> channels, Func<string?> epgUrl, CancellationToken cancel = default,
-        IReadOnlyList<string>? keepShows = null)
+        IReadOnlyList<string>? keepShows = null, bool keepFilms = false, bool keepSeries = false)
     {
+        using var turn = _imports.EnterScope();
         using var db = Open();
         using var transaction = db.BeginTransaction();
         var kept = keepShows is null or [] ? ""
             : $" AND NOT (episode IS NOT NULL AND IFNULL(series_id, '') IN ({string.Join(',', keepShows.Select((_, i) => $"$p{i + 1}"))}))";
+        if (keepFilms) kept += " AND (series_id IS NOT NULL OR resume_as IS NULL)";
+        if (keepSeries) kept += " AND series_id IS NULL";
         Command(db, "DELETE FROM channel WHERE playlist_id=$p0" + kept, [playlistId, .. keepShows ?? []]).ExecuteNonQuery();
 
         var count = Insert(db, playlistId, channels, cancel);
@@ -349,6 +358,7 @@ public sealed class Library
         foreach (var c in channels)
         {
             if (count % 1000 == 0) cancel.ThrowIfCancellationRequested();
+            if (count == MaxChannels) throw new InvalidDataException(L.T("The playlist has too many entries."));
             // An M3U recording says in its name which show it belongs to; Xtream entries (ResumeAs, SeriesId) say it themselves.
             var named = c.Kind == ChannelKind.Vod && c.SeriesId is null && c.ResumeAs is null ? EpisodeName.Parse(c.Name) : null;
             object?[] values =
@@ -513,11 +523,20 @@ public sealed class Library
         """,
         r => (ChannelKind)r.GetInt32(0), playlistId);
 
-    public ChannelEntry? Get(long channelId) => Query(
-        """
+    /// <summary>Whether entries stored for the playlist have addresses that begin like this.</summary>
+    public bool HasAddressFrom(long playlistId, string start) => Query(
+        "SELECT 1 FROM channel WHERE +playlist_id=$p0 AND substr(url, 1, length($p1))=$p1 LIMIT 1", r => true, playlistId, start).Count > 0;
+
+    public ChannelEntry? Get(long channelId) => Entry("id=$p0", channelId);
+
+    /// <summary>A listed channel. A refresh gives every row a new id, so the id only decides between entries with the same key.</summary>
+    public ChannelEntry? Get(long playlistId, string key, long id) => Entry("playlist_id=$p0 AND key=$p1 ORDER BY id<>$p2, id LIMIT 1", playlistId, key, id);
+
+    private ChannelEntry? Entry(string where, params object?[] args) => Query(
+        $"""
         SELECT name, url, tvg_id, tvg_name, logo, grp, language, country, shift, chno, user_agent, referrer, headers, vod, protected, resume_as, key,
                (SELECT drm FROM playlist WHERE playlist.id=channel.playlist_id)
-        FROM channel WHERE id=$p0
+        FROM channel WHERE {where}
         """,
         r => new ChannelEntry(r.GetString(0), r.GetString(1))
         {
@@ -527,7 +546,7 @@ public sealed class Library
             ResumeAs = Text(r, 15), Key = r.GetString(16),
             Drm = r.IsDBNull(17) ? null : DrmSettings.FromJson(_secrets.Reveal(r.GetString(17))),
         },
-        channelId).FirstOrDefault();
+        args).FirstOrDefault();
 
     public void SetFavourite(long playlistId, string key, bool on) => Execute(on
         ? "INSERT OR IGNORE INTO favourite(playlist_id, key, sort) VALUES($p0, $p1, (SELECT IFNULL(MAX(sort), 0) + 1 FROM favourite))"
@@ -648,6 +667,20 @@ public sealed class Library
         });
     }
 
+    /// <summary>
+    /// Whether a guide that was cut at the end of the kept days now has less than half of them left: the server may say
+    /// it has not changed, but the rest of it was never stored.
+    /// </summary>
+    /// <param name="kept">The days one import keeps, past and coming.</param>
+    public bool GuideRunsOut(long playlistId, string source, DateTimeOffset now, TimeSpan kept) => Query(
+        """
+        SELECT MIN(stop), MAX(start) FROM programme
+        WHERE playlist_id=$p0 AND src=(SELECT id FROM epg_source WHERE playlist_id=$p0 AND key=$p1) HAVING COUNT(*)>0
+        """,
+        r => r.GetInt64(1) - r.GetInt64(0) > (kept - TimeSpan.FromDays(1)).TotalSeconds
+            && r.GetInt64(1) < (now + kept / 2).ToUnixTimeSeconds(),
+        playlistId, source).FirstOrDefault();
+
     private static string In(IReadOnlyList<long> ids) => ids.Count == 0 ? "NULL" : string.Join(',', ids);
 
     private static List<long> SourceIds(SqliteConnection db, long playlistId, IEnumerable<string> keys)
@@ -665,15 +698,20 @@ public sealed class Library
     /// </summary>
     /// <param name="items">What <see cref="XmltvReader"/> yields.</param>
     /// <param name="sources">The playlist's guides in order, as opaque keys.</param>
+    /// <param name="cutShort">Called when an error in the file ended it early and what came before is used. Without it, or when
+    /// the stored guide holds as much, the error is thrown and the stored guide stays.</param>
     public int ReplaceGuide(long playlistId, IEnumerable<object> items, DateTimeOffset from, DateTimeOffset to,
         string? etag = null, DateTimeOffset? modified = null, CancellationToken cancel = default,
-        IReadOnlyList<string>? sources = null, int index = 0, bool reindex = true)
+        IReadOnlyList<string>? sources = null, int index = 0, bool reindex = true, Action? cutShort = null)
     {
         sources ??= [""];
+        using var turn = _imports.EnterScope();
         using var db = Open();
         using var transaction = db.BeginTransaction();
         Command(db, "INSERT OR IGNORE INTO epg_source(playlist_id, key) VALUES($p0,$p1)", playlistId, sources[index]).ExecuteNonQuery();
         var source = SourceIds(db, playlistId, [sources[index]])[0];
+        var stored = (long)Command(db, "SELECT COUNT(*) FROM programme WHERE playlist_id=$p0 AND src=$p1 AND stop>$p2",
+            playlistId, source, from.ToUnixTimeSeconds()).ExecuteScalar()!;
         Command(db, "DELETE FROM programme WHERE playlist_id=$p0 AND src=$p1", playlistId, source).ExecuteNonQuery();
         Command(db, "DELETE FROM epg_channel WHERE playlist_id=$p0 AND src=$p1", playlistId, source).ExecuteNonQuery();
         Command(db, "UPDATE epg_source SET shadowed='' WHERE id=$p0", source).ExecuteNonQuery(); // worked out afresh below
@@ -686,16 +724,24 @@ public sealed class Library
         long lower = from.ToUnixTimeSeconds(), upper = to.ToUnixTimeSeconds();
         var count = 0;
         var seen = 0;
-        foreach (var item in items)
+        try
         {
-            if (seen++ % 1000 == 0) cancel.ThrowIfCancellationRequested();
-            if (item is EpgChannel c)
-                Run(channel, playlistId, c.Id, source, string.Join('\n', c.Names), c.Icon);
-            else if (item is Programme p && p.Start < upper && (p.Stop == 0 ? p.Start : p.Stop) > lower)
+            foreach (var item in items)
             {
-                Run(programme, playlistId, p.Channel, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, p.Category, p.Episode, source);
-                count++;
+                if (seen++ % 1000 == 0) cancel.ThrowIfCancellationRequested();
+                if (item is EpgChannel c)
+                    Run(channel, playlistId, c.Id, source, string.Join('\n', c.Names), c.Icon);
+                else if (item is Programme p && p.Start < upper && (p.Stop == 0 ? p.Start : p.Stop) > lower)
+                {
+                    Run(programme, playlistId, p.Channel, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, p.Category, p.Episode, source);
+                    count++;
+                }
             }
+        }
+        catch (System.Xml.XmlException) when (cutShort is not null && count > stored)
+        {
+            (etag, modified) = (null, null); // so that a mended guide is not taken for an unchanged one
+            cutShort();
         }
         if (count == 0) throw new InvalidDataException(L.T("The guide has no programmes for the coming days."));
 
@@ -748,6 +794,7 @@ public sealed class Library
     /// <returns>Whether anything was dropped.</returns>
     public bool FinishGuide(long playlistId, IReadOnlyList<string> sources, bool removeUnlisted, bool imported)
     {
+        using var turn = _imports.EnterScope();
         using var db = Open();
         using var transaction = db.BeginTransaction();
         var removed = 0;
@@ -768,6 +815,7 @@ public sealed class Library
     /// <returns>How many channels now have a guide.</returns>
     public int Rematch(long playlistId)
     {
+        using var turn = _imports.EnterScope();
         // The limit is for several guides together; the reader has the same one for each.
         var guide = Query($"SELECT xmltv_id, names FROM epg_channel WHERE playlist_id=$p0 LIMIT {XmltvReader.MaxChannels}",
             r => new EpgChannel(r.GetString(0), r.GetString(1).Split('\n'), null), playlistId);
@@ -873,27 +921,25 @@ public sealed class Library
             .Select(w => $"\"{w.Replace("\"", "\"\"")}\"*"));
         if (query.Length == 0) return [];
 
-        // In three steps, each over as little as possible: the soonest matching programmes, then one visible channel
-        // for each, then that channel's details. CROSS JOIN pins the order SQLite must start from.
+        // In two steps, each over as little as possible: the soonest matching programmes with one visible channel for
+        // each, then that channel's details. CROSS JOIN pins the order SQLite must start from.
         return Query(
             """
-            WITH hits AS MATERIALIZED (
-                -- Walked in start order, so a word found everywhere stops at the limit instead of sorting everything.
-                SELECT p.* FROM programme p INDEXED BY programme_by_start
-                WHERE p.playlist_id=$p0 AND p.start>$p2-86400 AND p.stop>$p2
-                  AND p.rowid IN (SELECT rowid FROM programme_search WHERE programme_search MATCH $p1)
-                  AND EXISTS(SELECT 1 FROM epg_map m WHERE m.playlist_id=$p0 AND m.xmltv_id=p.channel)
-                ORDER BY p.start LIMIT $p3
+            WITH visible AS MATERIALIZED (
+                SELECT m.xmltv_id, MIN(c2.id) AS channel_id FROM epg_map m
+                CROSS JOIN channel c2 ON c2.playlist_id=$p0 AND c2.key=m.key
+                WHERE m.playlist_id=$p0 AND m.xmltv_id<>''
+                  AND NOT EXISTS(SELECT 1 FROM hidden x WHERE x.playlist_id=$p0 AND x.key=c2.key)
+                  AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlist_id=$p0 AND g.grp=c2.grp)
+                GROUP BY m.xmltv_id
             ),
             owned AS MATERIALIZED (
-                SELECT h.*, (
-                    SELECT c2.id FROM epg_map m
-                    CROSS JOIN channel c2 ON c2.playlist_id=$p0 AND c2.key=m.key
-                    WHERE m.playlist_id=$p0 AND m.xmltv_id=h.channel
-                      AND NOT EXISTS(SELECT 1 FROM hidden x WHERE x.playlist_id=$p0 AND x.key=c2.key)
-                      AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlist_id=$p0 AND g.grp=c2.grp)
-                    LIMIT 1) AS channel_id
-                FROM hits h
+                -- Walked in start order, so a word found everywhere stops at the limit instead of sorting everything.
+                SELECT p.*, v.channel_id FROM programme p INDEXED BY programme_by_start
+                CROSS JOIN visible v ON v.xmltv_id=p.channel
+                WHERE p.playlist_id=$p0 AND p.start>$p2-86400 AND p.stop>$p2
+                  AND p.rowid IN (SELECT rowid FROM programme_search WHERE programme_search MATCH $p1)
+                ORDER BY p.start LIMIT $p3
             )
             SELECT c.id, c.key, c.name, CAST(c.shift * 3600 AS INTEGER), o.start, o.stop, o.title, o.sub_title,
                    o.descr, o.category, o.episode

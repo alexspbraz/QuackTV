@@ -64,6 +64,10 @@ For each channel: `User-Agent`, `Referer`, `Origin` and `Cookie`, from `#EXTVLCO
 
 A playlist from the web can only name network streams. A local playlist file can also name files on a local drive. No playlist can name a network share.
 
+QuackTV also looks inside local HLS files, cue sheets and lists in zip files, and refuses those that lead to a network share. A saved HLS file that mixes local and web parts plays only the web parts. mpv EDL files, and cue sheets inside an archive, are not followed. A file on a share plays if you open it yourself.
+
 ## Command line
 
 `QuackTV.exe <file, playlist or stream address>`
+
+If QuackTV is already running with the same data folder, the open window takes the address.

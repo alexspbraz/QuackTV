@@ -63,6 +63,7 @@ class Reminders(private val context: Context, private val dao: LibraryDao, priva
     }
 
     suspend fun add(playlistId: Long, key: String, start: Long, title: String) {
+        announced.remove(Triple(playlistId, key, start))
         dao.insert(Reminder(playlistId, key, start, title))
         arm()
     }
@@ -72,14 +73,23 @@ class Reminders(private val context: Context, private val dao: LibraryDao, priva
         arm()
     }
 
-    /** Announces what is due and sets the next alarm. Deleting first makes sure each is announced once. */
+    // Main thread only, as everything here.
+    private val announced = HashSet<Triple<Long, String, Long>>()
+
+    /**
+     * Announces what is due and sets the next alarm. Announced before it is deleted, which waits while a playlist is
+     * being stored; [announced] makes sure it happens once.
+     */
     suspend fun fire(early: Boolean, now: Long = System.currentTimeMillis() / 1000) {
         val pending = dao.reminderList()
         val due = ReminderRules.due(pending.map { it.start }, now, early)
         for (r in pending.filter { it.start in due }) {
-            if (dao.deleteReminder(r.playlistId, r.key, r.start) == 0) continue
+            if (!announced.add(Triple(r.playlistId, r.key, r.start))) continue
             notify(r, now)
             if (foreground.value) banners.update { it + r }
+        }
+        for (r in pending.filter { it.start in due }) {
+            dao.deleteReminder(r.playlistId, r.key, r.start)
         }
         arm(now)
     }

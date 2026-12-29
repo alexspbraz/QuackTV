@@ -88,7 +88,8 @@ public static class Backup
                 var source = Text(entry, "source") ?? "";
                 var existing = Web(source)
                     ? library.Playlists().FirstOrDefault(p => p.Source == source)
-                    : library.Playlists().FirstOrDefault(p => p.Name.Equals(Text(entry, "name"), StringComparison.OrdinalIgnoreCase));
+                    // Two logins at one provider share its name: each entry takes the next one.
+                    : library.Playlists().FirstOrDefault(p => !added.Contains(p.Id) && p.Name.Equals(Text(entry, "name"), StringComparison.OrdinalIgnoreCase));
                 if (existing is null && !Web(source))
                 {
                     skipped++;

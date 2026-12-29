@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -86,7 +87,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
@@ -209,37 +209,48 @@ fun PlaylistDialog(vm: AppViewModel, initial: PlaylistForm, onDismiss: () -> Uni
         }
     }
     var pairing by remember { mutableStateOf(false) }
+    // What is wrong with the form, to tell it from how an import is going.
+    var error by remember { mutableStateOf<String?>(null) }
     fun save() {
         if (vm.save(form)) onDismiss()
-        // What is wrong may be in there.
-        else if (form.guide.isNotBlank() || form.drmSystem.isNotEmpty()) more = true
+        else {
+            error = vm.status.value
+            // What is wrong may be in there.
+            if (form.guide.isNotBlank() || form.drmSystem.isNotEmpty()) more = true
+        }
+    }
+    // Back is also how the keyboard is closed: once too often must not lose an address typed with a remote.
+    var discarding by remember { mutableStateOf(false) }
+    // A login the provider refused comes back filled in, and is as much typed as a new one.
+    fun dismiss() {
+        if (form != initial || (initial.id == 0L && initial != PlaylistForm())) discarding = true else onDismiss()
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     if (pairing) {
-        PairDialog({ pairing = false }) { got ->
+        PairDialog(pairName(vm), { pairing = false }) { got ->
             pairing = false
             form = form.copy(xtream = got.link.isEmpty(), source = got.link, server = got.server, user = got.user, password = got.password, name = got.name)
             save()
         }
     }
     // Not a Sheet: with the whole window to itself it can stay clear of the keyboard, so Save is always in reach.
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(::dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 560.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) { Scaled {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (initial.id == 0L) tr("Add playlist") else tr("Edit playlist"), style = MaterialTheme.typography.headlineSmall)
-                    status?.let { Text(it, Modifier.announced()) }
+                    status?.let { Text(it, Modifier.announced(), color = if (it == error) MaterialTheme.colorScheme.error else Color.Unspecified) }
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((xtream, name) in listOf(false to tr("M3U address or file"), true to tr("Xtream login"))) {
-                                FilterChip(
-                                    form.xtream == xtream, { form = form.copy(xtream = xtream) }, { Text(name) },
+                                Chip(
+                                    form.xtream == xtream, { form = form.copy(xtream = xtream) }, name,
                                     (if (initial.xtream == xtream) Modifier.focusRequester(first) else Modifier).focusRing(),
                                 )
                             }
                         }
-                        if (initial.id == 0L) Line(tr("Add from phone")) { vm.status.value = null; pairing = true }
+                        if (initial.id == 0L) Line(pairName(vm)) { vm.status.value = null; pairing = true }
                         if (form.xtream) {
                             Field(form.server, tr("Server address"), address = true) { form = form.copy(server = it) }
                             Field(form.user, tr("Username"), address = true) { form = form.copy(user = it) }
@@ -269,18 +280,27 @@ fun PlaylistDialog(vm: AppViewModel, initial: PlaylistForm, onDismiss: () -> Uni
                         }
                     }
                     Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onDismiss, Modifier.focusRing(20.dp)) { Text(tr("Cancel")) }
+                        TextButton(::dismiss, Modifier.focusRing(20.dp)) { Text(tr("Cancel")) }
                         TextButton(::save, Modifier.focusRing(20.dp)) { Text(tr("Save")) }
                     }
                 }
             } }
         }
     }
+    // Last, so that it lies over the form.
+    if (discarding) Confirm(tr("Discard this playlist?"), tr("What you typed will be lost."), tr("Discard"), { discarding = false }) { onDismiss() }
+}
+
+/** On a phone it is another device that sends the playlist. */
+@Composable
+private fun pairName(vm: AppViewModel): String {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    return if (isTv(LocalContext.current, settings.interfaceMode)) tr("Add from phone") else tr("Add from another device")
 }
 
 /** A code for the phone to scan; what it sends back fills the form. Listens only while this is open. */
 @Composable
-private fun PairDialog(onDismiss: () -> Unit, onPaired: (Paired) -> Unit) {
+private fun PairDialog(title: String, onDismiss: () -> Unit, onPaired: (Paired) -> Unit) {
     val got = remember { MutableStateFlow<Paired?>(null) }
     val address = remember { PairingServer.localAddress() }
     val stopped = remember { MutableStateFlow(false) }
@@ -294,7 +314,7 @@ private fun PairDialog(onDismiss: () -> Unit, onPaired: (Paired) -> Unit) {
     }
     val paired by got.collectAsStateWithLifecycle()
     LaunchedEffect(paired) { paired?.let(onPaired) }
-    Sheet(tr("Add from phone"), onDismiss, wide = true) {
+    Sheet(title, onDismiss, wide = true) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (server == null) Text(tr("Connect this device to your home network first."))
             else if (expired) Text(tr("The code has expired. Close this and try again."))
@@ -343,14 +363,26 @@ private fun rememberRestore(vm: AppViewModel): () -> Unit {
 
 /** What Home shows while there is no playlist. */
 @Composable
-fun FirstRun(vm: AppViewModel) {
+fun FirstRun(vm: AppViewModel, remote: Boolean = false) {
     var adding by remember { mutableStateOf(false) }
     val restore = rememberRestore(vm)
+    // On a TV the focus starts here, not on the menu. The database is asked: the list is empty until it has loaded.
+    val add = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (remote && vm.noPlaylists()) {
+            repeat(2) { withFrameNanos {} }
+            runCatching { add.requestFocus() }
+        }
+    }
     if (adding) PlaylistDialog(vm, PlaylistForm()) { adding = false }
     // Room around each button, so the focus ring is not lost against its edge.
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("QuackTV has no channels. Add the playlist or login from your provider."), style = MaterialTheme.typography.titleMedium)
-        Button({ vm.status.value = null; adding = true }, Modifier.focusRing(28.dp).padding(5.dp)) { Text(tr("Add playlist")) }
+        val label: @Composable () -> Unit = { Text(tr("Add playlist")) }
+        val start = { vm.status.value = null; adding = true }
+        // A filled button looks focused to someone holding a remote.
+        if (remote) OutlinedButton(start, Modifier.focusRequester(add).focusRing(28.dp).padding(5.dp)) { label() }
+        else Button(start, Modifier.focusRing(28.dp).padding(5.dp)) { label() }
         OutlinedButton(restore, Modifier.focusRing(28.dp).padding(5.dp)) { Text(tr("Restore backup")) }
     }
 }
@@ -610,6 +642,17 @@ fun GuideSearchDialog(vm: AppViewModel, onPlay: (Long) -> Unit, onDismiss: () ->
     }
 }
 
+/** The usual name of an audio codec; null for subtitles and the rest. */
+private fun codecName(mime: String?) = when (mime) {
+    "audio/mp4a-latm" -> "AAC"
+    "audio/ac3" -> "AC-3"
+    "audio/eac3", "audio/eac3-joc" -> "E-AC-3"
+    "audio/mpeg" -> "MP3"
+    "audio/mpeg-L2" -> "MP2"
+    "audio/opus" -> "Opus"
+    else -> null
+}
+
 /** Audio, subtitle, aspect, speed and volume choices for what is playing. */
 @Composable
 fun PlaybackDialog(vm: AppViewModel, onDismiss: () -> Unit) {
@@ -639,6 +682,27 @@ fun PlaybackDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             // First, so a stuck picture is two presses away.
             Line(tr("Reload channel"), Modifier.focusRequester(first)) { vm.engine.reload(); onDismiss() }
+            // Near the top: further down nothing showed that there was more.
+            for ((type, heading) in listOf(C.TRACK_TYPE_AUDIO to tr("Audio"), C.TRACK_TYPE_TEXT to tr("Subtitles"))) {
+                val groups = state.tracks.groups.filter { it.type == type }
+                if (groups.isEmpty()) continue
+                Text(heading, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary)
+                if (type == C.TRACK_TYPE_TEXT) {
+                    Line(tr("Off"), selected = groups.none { it.isSelected }) { vm.engine.selectTrack(groups.first(), null) }
+                }
+                var number = 0
+                for (group in groups) for (i in 0 until group.length) {
+                    number++
+                    val format = group.getTrackFormat(i)
+                    val named = listOfNotNull(format.label, format.language).joinToString(" · ").ifEmpty { tr("Track %s", number) }
+                    val name = named + codecName(format.sampleMimeType)?.let { " · $it" }.orEmpty()
+                    val channels = if (format.channelCount > 2) " (${format.channelCount} ch)" else ""
+                    Line(name + channels + if (group.isTrackSupported(i)) "" else " (${tr("not supported")})", selected = group.isTrackSelected(i)) {
+                        vm.engine.selectTrack(group, i)
+                    }
+                }
+            }
+            Line(tr("Load a subtitle file")) { pick.launchOr(arrayOf("*/*")) { vm.status.value = noFiles } }
             row?.let { Line(if (it.favourite) tr("Remove from favourites") else tr("Add to favourites")) { vm.toggleFavourite(it); onDismiss() } }
             if (!onTv) Line(tr("Play on TV")) { vm.pickingTv = true; onDismiss() }
             Line(tr("Picture"), value = aspectName(settings.aspect)) { picture = true }
@@ -657,27 +721,8 @@ fun PlaybackDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     vm.engine.setSpeed(speeds[(speeds.indexOf(state.speed) + 1) % speeds.size])
                 }
             }
-            for ((type, heading) in listOf(C.TRACK_TYPE_AUDIO to tr("Audio"), C.TRACK_TYPE_TEXT to tr("Subtitles"))) {
-                val groups = state.tracks.groups.filter { it.type == type }
-                if (groups.isEmpty()) continue
-                Text(heading, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary)
-                if (type == C.TRACK_TYPE_TEXT) {
-                    Line(tr("Off"), selected = groups.none { it.isSelected }) { vm.engine.selectTrack(groups.first(), null) }
-                }
-                var number = 0
-                for (group in groups) for (i in 0 until group.length) {
-                    number++
-                    val format = group.getTrackFormat(i)
-                    val name = listOfNotNull(format.label, format.language, format.codecs).joinToString(" · ").ifEmpty { tr("Track %s", number) }
-                    val channels = if (format.channelCount > 2) " (${format.channelCount} ch)" else ""
-                    Line(name + channels + if (group.isTrackSupported(i)) "" else " (${tr("not supported")})", selected = group.isTrackSelected(i)) {
-                        vm.engine.selectTrack(group, i)
-                    }
-                }
-            }
-            Line(tr("Load a subtitle file")) { pick.launchOr(arrayOf("*/*")) { vm.status.value = noFiles } }
             val showInfo by vm.engine.showInfo.collectAsStateWithLifecycle()
-            Line(tr("Stream information"), value = if (showInfo) tr("On") else tr("Off")) { vm.engine.showInfo(!showInfo) }
+            Line(tr("Stream information"), value = if (showInfo) tr("On") else tr("Off"), checked = showInfo) { vm.engine.showInfo(!showInfo) }
             if (state.width > 0) Text(tr("Video %s", "${state.width}×${state.height}"), Modifier.padding(top = 8.dp))
         }
     }
@@ -807,8 +852,20 @@ fun CategoriesDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     // What is listed; the buttons for all act on these.
     val listed = groups.filter { fold(search.trim()) in fold(it.grp) }
     var undoing by remember { mutableStateOf(false) }
+    // Show all (false) or hide all (true) waiting for a yes, with the categories it would act on.
+    var all by remember { mutableStateOf<Pair<Boolean, Set<String>>?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(groups.isNotEmpty(), chosen, renaming, undoing) { runCatching { first.requestFocus() } }
+    LaunchedEffect(groups.isNotEmpty(), chosen, renaming, undoing, all) { runCatching { first.requestFocus() } }
+    // One press must not undo many choices made one by one.
+    fun setAll(hidden: Boolean, names: Set<String>) {
+        val changing = listed.filter { it.grp in names && it.hidden != hidden }.map { it.grp }.toSet()
+        if (changing.size > 5) all = hidden to changing else vm.setGroups(names, hidden)
+    }
+    all?.let { (hidden, names) ->
+        val title = if (hidden) tr("Hide all") else tr("Show all")
+        Confirm(title, tr("%s categories change at once.", names.size), title, { all = null }) { vm.setGroups(names, hidden) }
+        return
+    }
 
     renaming?.let { group ->
         NameDialog(vm, tr("Rename category"), group, offerCategories = false, { renaming = null }) { vm.renameGroup(group, it) }
@@ -854,11 +911,11 @@ fun CategoriesDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         // While picking they tick the listed categories; otherwise they show or hide them.
                         action(if (picked == null) tr("Show all") else tr("Select all")) {
                             val names = listed.map { it.grp }.toSet()
-                            picked?.let { picked = it + names } ?: vm.setGroups(names, false)
+                            picked?.let { picked = it + names } ?: setAll(false, names)
                         }
                         action(if (picked == null) tr("Hide all") else tr("Unselect all")) {
                             val names = listed.map { it.grp }.toSet()
-                            picked?.let { picked = it - names } ?: vm.setGroups(names, true)
+                            picked?.let { picked = it - names } ?: setAll(true, names)
                         }
                         picked?.takeIf { it.isNotEmpty() }?.let { names ->
                             action(tr("Show selected")) { vm.setGroups(names, false); picked = null }
@@ -910,7 +967,7 @@ private fun AddressDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     Sheet(tr("Play an address"), onDismiss, confirm = { TextButton({ play() }, Modifier.focusRing(20.dp)) { Text(tr("Play")) } }) {
         Column {
             Field(text, tr("Address"), Modifier.focusRequester(first), address = true, onDone = { play() }) { text = it }
-            status?.let { Text(it, Modifier.announced(), color = MaterialTheme.colorScheme.primary) }
+            status?.let { Text(it, Modifier.announced(), color = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -933,18 +990,18 @@ private fun ReportDialog(vm: AppViewModel, now: String, onDismiss: () -> Unit) {
         Column {
             Text(tr("Your server receives the device name, a random ID, the app version, the time and what is playing: channel, group, programme, state and any problem. Playlist addresses are never sent."))
             Field(text, tr("Server address"), Modifier.focusRequester(first), address = true, onDone = { save() }) { text = it }
-            if (wrong) Text(tr("The address must start with http:// or https://."), Modifier.announced(), color = MaterialTheme.colorScheme.primary)
+            if (wrong) Text(tr("The address must start with http:// or https://."), Modifier.announced(), color = MaterialTheme.colorScheme.error)
             else Text(tr("Leave it empty to send nothing."))
         }
     }
 }
 
 /** One line of the settings screen, or without [onClick] a heading; both interfaces draw the same list. */
-class SettingItem(val title: String, val value: String? = null, val onClick: (() -> Unit)? = null)
+class SettingItem(val title: String, val value: String? = null, val checked: Boolean? = null, val onClick: (() -> Unit)? = null)
 
 @Composable
 fun SettingLine(item: SettingItem, modifier: Modifier = Modifier) {
-    if (item.onClick != null) Line(item.title, modifier, value = item.value, onClick = item.onClick)
+    if (item.onClick != null) Line(item.title, modifier, value = item.value, checked = item.checked, onClick = item.onClick)
     else Text(
         item.title, Modifier.padding(16.dp, 20.dp, 16.dp, 4.dp).semantics { heading() },
         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium,
@@ -1033,7 +1090,7 @@ fun settingItems(vm: AppViewModel): List<SettingItem> {
     fun <T> cycle(list: List<T>, current: T) = list[(list.indexOf(current) + 1) % list.size]
     fun onOff(value: Boolean) = if (value) tr("On") else tr("Off")
     fun toggle(title: String, value: Boolean, change: (Boolean) -> app.quacktv.data.Settings) =
-        SettingItem(title, onOff(value)) { vm.update { change(!value) } }
+        SettingItem(title, onOff(value), value) { vm.update { change(!value) } }
 
     // Offered where it applies: on a television, or with the TV interface.
     val onTv = isTv(context, s.interfaceMode)
@@ -1085,7 +1142,7 @@ fun settingItems(vm: AppViewModel): List<SettingItem> {
         SettingItem(tr("Backup")),
         SettingItem(tr("Export backup")) { dialog = "export" },
         SettingItem(tr("Restore backup"), onClick = restore),
-        SettingItem(tr("Diagnostics")),
+        SettingItem(tr("Help")),
         SettingItem(tr("Export log")) { log.launchOr("quacktv-log.txt") { vm.status.value = noFiles } },
         SettingItem(tr("Clear cache and history")) { dialog = "clear" },
         SettingItem(tr("Report to your server"), onOff(s.statusAddress.isNotEmpty())) { dialog = "report" },
@@ -1155,6 +1212,7 @@ fun CastDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         fun play() {
             val typed = TvLink.normalise(code) ?: return
             vm.castCodes.keep(tv.key, typed)
+            vm.refusedCodes.remove(tv.key)
             vm.castTo(tv)
             onDismiss()
         }
@@ -1182,7 +1240,7 @@ fun CastDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             if (shown.isEmpty()) Text(tr("Looking for TVs… Both must be on the same Wi-Fi."), Modifier.announced())
             shown.forEach { device ->
                 Line(device.name, value = if (device.google) "Google Cast" else "QuackTV") {
-                    if (!device.google && vm.castCodes.of(device.key) == null) pairing = device
+                    if (!device.google && (vm.castCodes.of(device.key) == null || device.key in vm.refusedCodes)) pairing = device
                     else { vm.castTo(device); onDismiss() }
                 }
             }

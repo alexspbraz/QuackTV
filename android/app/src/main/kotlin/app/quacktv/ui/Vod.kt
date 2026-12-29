@@ -55,7 +55,10 @@ private fun Poster(row: ChannelRow?, picture: Boolean, modifier: Modifier, onLon
     Column(
         modifier.fillMaxWidth().focusRing().clip(RoundedCornerShape(8.dp))
             // Placeholders stay focusable, so a held D-pad key never loses its place.
-            .combinedClickable(onClick = { if (row != null) onClick() }, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = { if (row != null) onClick() }, onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null && row?.show == false) tr("Channel menu") else null,
+            )
             .padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -14,9 +14,39 @@ public class ProtectedChannelTests
         public void Play(DrmSettings drm, string url, double volume, bool muted) => Plays++;
         public void SetPaused(bool paused) { }
         public void SetVolume(double volume, bool muted) { }
-        public void Seek(double seconds) { }
+        public void Seek(double seconds) => Sought.Add(seconds);
         public void Stop() { }
-        public event Action<ProtectedState>? State { add { } remove { } }
+        public event Action<ProtectedState>? State;
+        public readonly List<double> Sought = [];
+        public void Say(ProtectedState state) => State?.Invoke(state);
+    }
+
+    [Fact]
+    public void A_licensed_film_goes_on_where_it_was_left()
+    {
+        var licensed = new FakeProtected();
+        var saved = new List<(double, double)>();
+        using var player = new PlayerViewModel(() => 0, new AppSettings(), () => { }, () => { })
+        {
+            Protected = licensed, ResumeAt = _ => 1200, SaveResume = (_, position, duration) => saved.Add((position, duration)),
+        };
+        var film = new ChannelEntry("A", "https://h/a.mpd") { Key = "K", IsProtected = true, Kind = ChannelKind.Vod, Drm = new DrmSettings("widevine", "https://h/l") };
+
+        player.Play(film);
+        licensed.Say(new ProtectedState("playing")); // before the length is known
+        licensed.Say(new ProtectedState("playing", 0, 5400));
+        Assert.Equal([1200], licensed.Sought);
+        Assert.Equal((1200, "Resumed at 20:00"), (player.Position, player.Status));
+
+        licensed.Say(new ProtectedState("playing", 1300, 5400));
+        licensed.Say(new ProtectedState("error", Code: "network"));
+        Assert.Equal((1300, 5400), saved[^1]);
+        Assert.Equal((player.Status, true), (player.NoticeTitle, player.CanRetry));
+
+        player.Play(film);
+        licensed.Say(new ProtectedState("playing", 0, 5400));
+        licensed.Say(new ProtectedState("ended"));
+        Assert.Equal((5400, 5400), saved[^1]);
     }
 
     [Fact]
@@ -52,6 +82,8 @@ public class ProtectedChannelTests
 
         Assert.True(player.HasNotice);
         Assert.Equal("RTP 1 is protected (DRM)", player.NoticeTitle);
+        Assert.Contains("license from your provider", player.NoticeText);
+        Assert.False(player.CanRetry);
         Assert.Contains("can't play", player.Status);
         Assert.False(player.ShowPause);
 

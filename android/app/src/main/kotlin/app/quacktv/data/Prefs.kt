@@ -76,6 +76,23 @@ private class Field<T>(val key: Preferences.Key<T>, val get: (Settings) -> T, va
     fun write(p: MutablePreferences, s: Settings) { p[key] = get(s) }
 }
 
+// Sealing is slow and never gives the same text twice, so the last pair (sealed, plain) is kept.
+@Volatile private var statusSeal = "" to ""
+
+/** The report address may hold a token. A device whose key store fails keeps it as typed, rather than saving no settings. */
+private fun sealStatus(plain: String): String = when (plain) {
+    statusSeal.second -> statusSeal.first // also what could not be opened just now: it is written back as it was
+    "" -> ""
+    else -> runCatching { Vault.seal(plain) }.getOrDefault(plain).also { statusSeal = it to plain }
+}
+
+/** Earlier versions stored the address itself; sealed text never holds "://". */
+private fun openStatus(stored: String): String = when {
+    stored.isEmpty() || "://" in stored -> stored
+    statusSeal.first == stored -> statusSeal.second
+    else -> Vault.open(stored).also { statusSeal = stored to it }
+}
+
 private val fields: List<Field<*>> = listOf(
     Field(longPreferencesKey("playlist"), { it.playlistId }, { s, v -> s.copy(playlistId = v) }),
     Field(intPreferencesKey("buffer"), { it.bufferSeconds }, { s, v -> s.copy(bufferSeconds = v) }),
@@ -87,7 +104,7 @@ private val fields: List<Field<*>> = listOf(
     Field(intPreferencesKey("closeIdle"), { it.closeIdleMinutes }, { s, v -> s.copy(closeIdleMinutes = v) }),
     Field(booleanPreferencesKey("startOnBoot"), { it.startOnBoot }, { s, v -> s.copy(startOnBoot = v) }),
     Field(booleanPreferencesKey("castReceiver"), { it.castReceiver }, { s, v -> s.copy(castReceiver = v) }),
-    Field(stringPreferencesKey("statusAddress"), { it.statusAddress }, { s, v -> s.copy(statusAddress = v) }),
+    Field(stringPreferencesKey("statusAddress"), { sealStatus(it.statusAddress) }, { s, v -> s.copy(statusAddress = openStatus(v)) }),
     Field(stringPreferencesKey("subtitleLanguage"), { it.subtitleLanguage }, { s, v -> s.copy(subtitleLanguage = v) }),
     Field(stringPreferencesKey("audioLanguage"), { it.audioLanguage }, { s, v -> s.copy(audioLanguage = v) }),
     Field(intPreferencesKey("subtitleSize"), { it.subtitlePercent }, { s, v -> s.copy(subtitlePercent = v) }),
@@ -152,13 +169,15 @@ object Backup {
         return JSONObject().put("version", 1).put("playlists", playlists).put("settings", settings).toString(2)
     }
 
-    /** Adds the playlists of a backup. Entries exported without an address are skipped. */
     /** [ids] are the playlists added or updated; [skipped] had no address and no playlist of their name here. */
     data class Restored(val ids: List<Long>, val updated: Int, val skipped: Int) {
         val added get() = ids.size - updated
     }
 
-    /** A playlist already here (same address, or same name when the backup has no usable one) is updated, not duplicated. */
+    /**
+     * Adds the playlists of a backup. Entries exported without an address are skipped.
+     * A playlist already here (same address, or same name when the backup has no usable one) is updated, not duplicated.
+     */
     suspend fun import(repo: Repository, prefs: Prefs, text: String): Restored = try {
         restore(repo, prefs, text)
     } catch (_: JSONException) {

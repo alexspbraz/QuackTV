@@ -63,8 +63,8 @@ Android 15 denies audio focus to an app with nothing on screen, so the playback 
 
 Upgrading an install from the previous build kept its data and sorted the entries into the three sections. Tabs for
 Films & series and Radio & Music appear only when they have visible content. Edit categories was tested with a remote.
-Entries are sorted by what the playlist says (`tvg-type`, `radio="true"`), then by address, file type and category
-name, so entries can land in the wrong section if the playlist does not say what they are. Films have a seek bar and resume where they were left (`ResumeTest`).
+Entries are sorted by what the playlist says (`tvg-type`, `radio="true"`, `media="true"`), then by address, file type, category
+name and length, so entries can land in the wrong section if the playlist does not say what they are. Films have a seek bar and resume where they were left (`ResumeTest`).
 
 ## Language
 

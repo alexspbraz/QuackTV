@@ -26,6 +26,11 @@ public class LoggingTests
     [InlineData("http://host:8080/live/alice/p@hunter2/1.ts")]
     [InlineData("http://host/get.php?username=alice&password=p@hunter2&type=m3u")]
     [InlineData("opening 'HTTP://HOST/Live/alice/hunter2/1.TS' now")]
+    [InlineData("http://host/get.php?username=bob&password=hun'hunter2&type=m3u")]
+    [InlineData("http://host:8080/live/bob/x'hunter2/1.ts")]
+    [InlineData("http://bob:x'hunter2@host/1.ts")]
+    [InlineData("Failed to open /live/bob/x'hunter2/5.ts")]
+    [InlineData("request: password=x'hunter2")]
     public void Removes_credentials_wherever_they_appear(string line)
     {
         var safe = Redactor.Redact(line);
@@ -39,6 +44,7 @@ public class LoggingTests
     {
         Assert.Equal("Could not open http://host:8080/….ts: timeout", Redactor.Redact("Could not open http://host:8080/live/a/b/1.ts: timeout"));
         Assert.Equal("https://host/….m3u8", Redactor.Redact("https://host/x/index.m3u8?token=zz"));
+        Assert.Equal("Cannot open 'http://host/….ts' now", Redactor.Redact("Cannot open 'http://host/live/a/b/1.ts' now"));
         Assert.Equal("http://host:8080/….m3u", Redactor.Redact("http://me:a@b@host:8080/list.m3u"));
         Assert.Equal("http://…/….m3u", Redactor.Redact("http://me:a/b@host:8080/list.m3u")); // which part is the host cannot be told
         Assert.Equal("Imported 946 channels in 0.8 s", Redactor.Redact("Imported 946 channels in 0.8 s"));

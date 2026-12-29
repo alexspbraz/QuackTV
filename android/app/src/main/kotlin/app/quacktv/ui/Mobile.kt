@@ -33,7 +33,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +100,10 @@ private enum class Tab(val label: String, val icon: Int) {
 fun MobileRoot(vm: AppViewModel, startFullscreen: Boolean, onVideoVisible: (Boolean) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var fullscreen by rememberSaveable { mutableStateOf(startFullscreen) }
+    // Here, so that "More" opens where it was left.
+    var moreSettings by rememberSaveable { mutableStateOf(false) }
+    // The tab whose section was last applied.
+    var applied by rememberSaveable { mutableStateOf(Tab.HOME) }
     val wide = LocalConfiguration.current.screenWidthDp >= 600
 
     val videoVisible = fullscreen || tab == Tab.LIVE || tab == Tab.VOD || tab == Tab.RADIO
@@ -120,6 +127,9 @@ fun MobileRoot(vm: AppViewModel, startFullscreen: Boolean, onVideoVisible: (Bool
     val kinds by vm.kinds.collectAsStateWithLifecycle()
     val tabs = Tab.entries.filter { (it != Tab.VOD || Kind.VOD in kinds) && (it != Tab.RADIO || Kind.RADIO in kinds) }
     LaunchedEffect(tab) {
+        // Coming back from picture-in-picture is not a change of tab: it must not stop an address that plays.
+        if (tab == applied && vm.browse.value.kind == (tab.kind ?: vm.browse.value.kind)) return@LaunchedEffect
+        applied = tab
         tab.kind?.let(vm::section)
         // The guide has no search box, so what was typed in Live TV would thin it out unseen.
         if (tab == Tab.GUIDE) vm.browse.update { it.copy(search = "") }
@@ -144,7 +154,7 @@ fun MobileRoot(vm: AppViewModel, startFullscreen: Boolean, onVideoVisible: (Bool
         CastBanner(vm)
         Box(Modifier.weight(1f)) {
             when (tab) {
-                Tab.HOME -> Home(vm, ::watch, browse = { filter, group, kind ->
+                Tab.HOME -> Home(vm, ::watch, allFavourites = { tab = Tab.FAVOURITES }, browse = { filter, group, kind ->
                     vm.section(kind)
                     vm.show(filter, group, kind)
                     tab = tabOf(kind)
@@ -152,7 +162,7 @@ fun MobileRoot(vm: AppViewModel, startFullscreen: Boolean, onVideoVisible: (Bool
                 Tab.LIVE, Tab.VOD, Tab.RADIO -> Live(vm) { fullscreen = true }
                 Tab.GUIDE -> Guide(vm, ::watch)
                 Tab.FAVOURITES -> Favourites(vm, ::watch)
-                Tab.MORE -> More(vm)
+                Tab.MORE -> More(vm, moreSettings) { moreSettings = it }
             }
         }
         }
@@ -174,8 +184,10 @@ fun MobileRoot(vm: AppViewModel, startFullscreen: Boolean, onVideoVisible: (Bool
         Scaffold(
             bottomBar = {
                 NavigationBar {
-                    tabs.forEach {
-                        NavigationBarItem(tab == it, { tab = it }, { Icon(painterResource(it.icon), tr(it.label)) }, label = { Text(tr(it.label), maxLines = 1, overflow = TextOverflow.Ellipsis) }, alwaysShowLabel = tabs.size <= 6)
+                    // Seven would leave no room for their names. Favourites is then reached from Home, which lists them.
+                    val bar = if (tabs.size > 6) tabs - Tab.FAVOURITES else tabs
+                    bar.forEach {
+                        NavigationBarItem(tab == it, { tab = it }, { Icon(painterResource(it.icon), tr(it.label)) }, label = { Text(tr(it.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                     }
                 }
             },
@@ -203,7 +215,7 @@ private fun Heading(text: String) =
     Text(text, Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 
 @Composable
-private fun Home(vm: AppViewModel, watch: (Long) -> Unit, browse: (Filter, String, Int) -> Unit) {
+private fun Home(vm: AppViewModel, watch: (Long) -> Unit, allFavourites: () -> Unit, browse: (Filter, String, Int) -> Unit) {
     val groups by vm.allGroups.collectAsStateWithLifecycle()
     val kinds by vm.kinds.collectAsStateWithLifecycle()
     var categories by remember { mutableStateOf(false) }
@@ -226,13 +238,14 @@ private fun Home(vm: AppViewModel, watch: (Long) -> Unit, browse: (Filter, Strin
             last?.let { item { Line(tr("▶ Continue watching")) { watch(it) } } }
             if (playlists.size > 1) item {
                 LazyRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(playlists, key = { it.id }) { FilterChip(it.id == playlist, { vm.selectPlaylist(it.id) }, { Text(it.name) }) }
+                    items(playlists, key = { it.id }) { Chip(it.id == playlist, { vm.selectPlaylist(it.id) }, it.name) }
                 }
             }
             if (recent.isNotEmpty()) item { Heading(tr("Recently watched")) }
             items(recent, key = { "r${it.id}" }) { row -> ChannelLine(vm, row) { watch(row.id) } }
             if (favourites.isNotEmpty()) item { Heading(tr("Favourites")) }
             items(favourites, key = { "f${it.id}" }) { row -> ChannelLine(vm, row) { watch(row.id) } }
+            if (favourites.isNotEmpty()) item { Line(tr("All favourites"), onClick = allFavourites) }
             for (kind in kinds) {
                 item { Heading(sectionName(kind)) }
                 item { Line(allName(kind)) { browse(Filter.ALL, "", kind) } }
@@ -255,7 +268,7 @@ private fun Filters(vm: AppViewModel) {
     if (choosing) FilterChooser(vm, groups) { choosing = false }
     val shown = groups.filter { !it.hidden }
     val fixed = listOf(Filter.ALL to tr("All"), Filter.FAVOURITES to tr("Favourites"), Filter.RECENT to tr("Recent"), Filter.HIDDEN to tr("Hidden"))
-    val before = if (vod) 3 else 0
+    val before = if (vod) 2 else 0
     val chips = rememberLazyListState()
     LaunchedEffect(browse.filter, browse.group, vod, shown.isEmpty()) {
         val at = when (browse.filter) {
@@ -274,14 +287,20 @@ private fun Filters(vm: AppViewModel) {
         LazyRow(Modifier.weight(1f), state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // One row for everything: a second would leave little room for the posters on a small phone.
             if (vod) {
-                item { FilterChip(!browse.series, { vm.showSeries(false) }, { Text(tr("Films")) }) }
-                item { FilterChip(browse.series, { vm.showSeries(true) }, { Text(tr("Series")) }) }
+                // Joined, so that it does not look like a second chosen filter beside "All".
+                item {
+                    SingleChoiceSegmentedButtonRow {
+                        listOf(false to tr("Films"), true to tr("Series")).forEachIndexed { i, (series, name) ->
+                            SegmentedButton(browse.series == series, { vm.showSeries(series) }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(name) }
+                        }
+                    }
+                }
                 item { AssistChip({ vm.update { it.copy(posterGrid = !it.posterGrid) } }, { Text(if (settings.posterGrid) tr("List view") else tr("Grid view")) }) }
             }
-            items(fixed) { (filter, name) -> FilterChip(browse.filter == filter, { vm.show(filter) }, { Text(name) }) }
+            items(fixed) { (filter, name) -> Chip(browse.filter == filter, { vm.show(filter) }, name) }
             items(shown, key = { it.grp }) { g ->
                 val count = if (!vod) g.count else if (browse.series) g.shows else g.films
-                FilterChip(browse.filter == Filter.GROUP && browse.group == g.grp, { vm.show(Filter.GROUP, g.grp) }, { Text("${g.grp} ($count)") })
+                Chip(browse.filter == Filter.GROUP && browse.group == g.grp, { vm.show(Filter.GROUP, g.grp) }, "${g.grp} ($count)")
             }
         }
     }
@@ -322,6 +341,12 @@ private fun Channels(vm: AppViewModel, modifier: Modifier, watch: (Long) -> Unit
             Titles(vm, Modifier.fillMaxSize(), grid = settings.posterGrid, remote = false, onPlay = watch)
         } else LazyColumn(Modifier.fillMaxSize().testTag("channels")) {
             if (channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading) item { Text(tr("Nothing here"), Modifier.padding(16.dp)) }
+            if (channels.itemCount > 0) item {
+                Text(
+                    tr("Touch and hold a channel for more."), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+            }
             items(channels.itemCount) { index ->
                 val row = channels[index]
                 ChannelLine(
@@ -462,16 +487,23 @@ private fun FullscreenPlayer(vm: AppViewModel, exit: () -> Unit) {
         onDispose { activity.requestedOrientation = before }
     }
     var used by remember { mutableIntStateOf(0) }
+    // With a screen reader the controls stay: finding a button takes longer than they would last.
+    val reader = remember { context.getSystemService(AccessibilityManager::class.java) }
     LaunchedEffect(controls, playback, used) {
-        if (controls && !playback) {
+        if (controls && !playback && !reader.isTouchExplorationEnabled) {
             kotlinx.coroutines.delay(5000)
             controls = false
         }
     }
-    if (playback) PlaybackDialog(vm) { playback = false }
+    if (playback) OverVideo { PlaybackDialog(vm) { playback = false } }
+    val status by vm.status.collectAsStateWithLifecycle()
+    LaunchedEffect(status) {
+        kotlinx.coroutines.delay(5000)
+        status?.let { vm.status.compareAndSet(it, null) }
+    }
 
     Box(Modifier.fillMaxSize().testTag("fullscreen")) {
-        Video(vm, Modifier.fillMaxSize())
+        Video(vm, Modifier.fillMaxSize(), messages = false)
         // Gestures: tap shows controls; a vertical swipe on the left changes brightness, on the right volume,
         // and in the middle zaps.
         val label = if (controls) tr("Hide controls") else tr("Show controls")
@@ -516,6 +548,14 @@ private fun FullscreenPlayer(vm: AppViewModel, exit: () -> Unit) {
                     }
                 },
         )
+        // One column, clear of a camera cutout: the playback message and notices such as a change of version.
+        Column(
+            Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            state.notice?.let { OverPicture(it) }
+            status?.let { OverPicture(it) }
+        }
         if (controls) Box(Modifier.align(Alignment.BottomCenter)) {
             OverVideo {
                 Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)).safeDrawingPadding().padding(8.dp)) {
@@ -527,10 +567,10 @@ private fun FullscreenPlayer(vm: AppViewModel, exit: () -> Unit) {
                             TextButton({ vm.engine.seekBy(-10_000); used++ }) { Text("-10 s") }
                             TextButton({ vm.engine.seekBy(10_000); used++ }) { Text("+10 s") }
                         }
-                        TextButton({ vm.zap(-1) }) { Text(tr("Previous")) }
-                        TextButton({ vm.engine.togglePause() }) { Text(if (state.playing) tr("Pause") else tr("Play")) }
+                        TextButton({ vm.zap(-1); used++ }) { Text(tr("Previous")) }
+                        TextButton({ vm.engine.togglePause(); used++ }) { Text(if (state.playing) tr("Pause") else tr("Play")) }
                         TextButton({ vm.engine.stop(); currentExit() }) { Text(tr("Stop")) }
-                        TextButton({ vm.zap(1) }) { Text(tr("Next")) }
+                        TextButton({ vm.zap(1); used++ }) { Text(tr("Next")) }
                         TextButton({ playback = true }) { Text(tr("Options")) }
                         TextButton({ currentExit() }) { Text(tr("Exit")) }
                     }
@@ -580,12 +620,11 @@ private fun Favourites(vm: AppViewModel, watch: (Long) -> Unit) {
 }
 
 @Composable
-private fun More(vm: AppViewModel) {
-    var settings by rememberSaveable { mutableStateOf(false) }
+private fun More(vm: AppViewModel, settings: Boolean, page: (Boolean) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!settings, { settings = false }, { Text(tr("Playlists")) })
-            FilterChip(settings, { settings = true }, { Text(tr("Settings")) })
+            Chip(!settings, { page(false) }, tr("Playlists"))
+            Chip(settings, { page(true) }, tr("Settings"))
         }
         if (settings) {
             val items = settingItems(vm)

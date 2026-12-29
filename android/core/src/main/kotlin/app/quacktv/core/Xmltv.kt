@@ -1,6 +1,7 @@
 package app.quacktv.core
 
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
 import org.tukaani.xz.XZInputStream
 import java.io.BufferedInputStream
@@ -35,7 +36,10 @@ data class Programme(
     override fun textLength() = listOf(channel, title, subTitle, description, category, episode).sumOf { it?.length ?: 0 }
 }
 
-class GuideException(message: String) : IOException(message)
+open class GuideException(message: String) : IOException(message)
+
+/** The file ends in the middle. */
+private class CutOffException : GuideException("The guide is cut off.")
 
 /** Streams an XMLTV file (plain, gzip or xz) one element at a time. The file is untrusted. */
 object Xmltv {
@@ -43,6 +47,8 @@ object Xmltv {
     private const val MAX_TEXT = 8 * 1024
     // The parser holds a whole text or attribute in memory before it can be cut to MAX_TEXT.
     private const val MAX_ELEMENT = 16L * 1024 * 1024
+    // The parser keeps an entry for every open element, whatever its name. A real guide nests three deep.
+    private const val MAX_DEPTH = 64
     private const val MAX_NAMES = 8
     private const val MAX_NAME = 500
     // Every guide channel is in memory at once while they are matched. A small compressed file can hold any number.
@@ -78,8 +84,12 @@ object Xmltv {
 
         while (true) {
             limited.startElement()
-            if (xml.next() == XmlPullParser.END_DOCUMENT) break
+            if (xml.next() == XmlPullParser.END_DOCUMENT) {
+                if (xml.depth > 0) throw CutOffException()
+                break
+            }
             if (xml.eventType != XmlPullParser.START_TAG) continue
+            checkDepth(xml)
             val item = when (xml.name) {
                 "channel" -> channel(xml)?.takeIf { c -> fits(c.id, c.names.sumOf { it.length }) }
                 "programme" -> programme(xml)?.takeIf { fits(it.channel, 0) }
@@ -87,6 +97,21 @@ object Xmltv {
             }
             if (item != null) yield(item)
         }
+    }
+
+    /** As [read], but an error in the XML, or a file cut off, ends the items and is given to [broken]. Limits still throw. */
+    fun readUntilError(input: InputStream, broken: (Exception) -> Unit): Sequence<EpgItem> = sequence {
+        try {
+            for (item in read(input)) yield(item) // yieldAll would not throw in here
+        } catch (e: XmlPullParserException) {
+            broken(e)
+        } catch (e: CutOffException) {
+            broken(e)
+        }
+    }
+
+    private fun checkDepth(xml: XmlPullParser) {
+        if (xml.depth > MAX_DEPTH) throw GuideException("The guide is too large.")
     }
 
     private class Child(val name: String, val text: String, val system: String?, val src: String?)
@@ -101,18 +126,21 @@ object Xmltv {
         val text = StringBuilder()
         while (true) {
             when (xml.next()) {
-                XmlPullParser.START_TAG -> if (xml.depth == depth + 1) {
-                    name = xml.name
-                    system = xml.getAttributeValue(null, "system")
-                    src = xml.getAttributeValue(null, "src")
-                    text.setLength(0)
+                XmlPullParser.START_TAG -> {
+                    checkDepth(xml)
+                    if (xml.depth == depth + 1) {
+                        name = xml.name
+                        system = xml.getAttributeValue(null, "system")
+                        src = xml.getAttributeValue(null, "src")
+                        text.setLength(0)
+                    }
                 }
                 XmlPullParser.TEXT -> if (xml.depth > depth && text.length < MAX_TEXT) text.append(xml.text.take(MAX_TEXT - text.length))
                 XmlPullParser.END_TAG -> {
                     if (xml.depth == depth) return result
                     if (xml.depth == depth + 1 && result.size < 64) result.add(Child(name, text.toString().trim(), system, src))
                 }
-                XmlPullParser.END_DOCUMENT -> throw GuideException("The guide is cut off.")
+                XmlPullParser.END_DOCUMENT -> throw CutOffException()
             }
         }
     }

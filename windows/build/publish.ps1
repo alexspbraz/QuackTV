@@ -10,6 +10,9 @@ $repo = Split-Path $root
 $dist = Join-Path $root 'dist'
 $project = Join-Path $root 'QuackTV.App\QuackTV.App.csproj'
 if (-not (Test-Path "$root\native\libmpv-2.dll")) { throw 'native\libmpv-2.dll is missing. Run tools\fetch-libmpv.ps1.' }
+if ((Get-FileHash "$root\native\libmpv-2.dll" -Algorithm SHA256).Hash -ne (Get-Content "$root\tools\libmpv-2.dll.sha256" -Raw).Trim()) {
+    throw 'native\libmpv-2.dll is not the pinned build. Run tools\fetch-libmpv.ps1.'
+}
 $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Select-Object -First 1
 
 if (-not $SkipTests) {

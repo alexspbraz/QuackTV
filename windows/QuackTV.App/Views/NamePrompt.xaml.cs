@@ -7,6 +7,7 @@ public partial class NamePrompt : Window
     public NamePrompt(string title, string question, string current, IEnumerable<string> suggestions)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         Title = title;
         Question.Text = question;
         Box.ItemsSource = suggestions.ToList();

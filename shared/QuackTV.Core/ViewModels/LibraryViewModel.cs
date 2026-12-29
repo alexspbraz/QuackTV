@@ -21,7 +21,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     private readonly PlaylistService _service;
     private readonly Action<ChannelEntry> _play;
     private readonly EpgService _epg;
-    private readonly HashSet<long> _updatingGuide = [];
+    private readonly Dictionary<long, CancellationTokenSource> _updatingGuide = [];
     private readonly IUiTimer _clock = UiPlatform.Current.Timer(TimeSpan.FromSeconds(30));
     private readonly IUiTimer _numberDelay = UiPlatform.Current.Timer(TimeSpan.FromSeconds(1.5));
     private string _number = "";
@@ -321,10 +321,17 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         {
             if (value is null || value.Id == _selectedPlaylist?.Id) return;
             Change(ref _selectedPlaylist, value);
+            Notify(nameof(IsRefreshing));
             LeaveShow();
             Loading = ShowPlaylistAsync();
         }
     }
+
+    /// <summary>The selected playlist is being downloaded.</summary>
+    public bool IsRefreshing => _selectedPlaylist is { } p && _refreshing.ContainsKey(p.Id);
+
+    // Why the last download failed, by playlist.
+    private readonly Dictionary<long, string> _failures = [];
 
     public FilterItem? SelectedFilter
     {
@@ -411,12 +418,14 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
             if (force) Message = L.T("No guide address. Edit the playlist to add one.");
             return;
         }
-        if (!_updatingGuide.Add(id)) return;
+        if (_updatingGuide.ContainsKey(id)) return;
+        using var cancel = new CancellationTokenSource();
+        _updatingGuide[id] = cancel;
         if (force) Message = L.T("Updating the guide…");
         string outcome;
         try
         {
-            var result = await _epg.RefreshAsync(id, force);
+            var result = await _epg.RefreshAsync(id, force, cancel.Token);
             Log.Info($"guide {id}: {(result.NotModified ? "not modified" : $"{result.Programmes} programmes, {result.Matched} matched")}");
             outcome = result.NotModified ? L.T("The guide is up to date.")
                 : result.Matched == 1 ? L.T("Guide updated: 1 channel has programmes.")
@@ -427,6 +436,10 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
                 Log.Warn($"guide {id}, number {failure.Position} failed: {failure.Message}");
             }
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception ex) // the UI boundary: the stored guide stays
         {
             outcome = L.F("Guide: {0}", ex.Message);
@@ -434,11 +447,12 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         }
         finally
         {
-            _updatingGuide.Remove(id);
+            if (_updatingGuide.GetValueOrDefault(id) == cancel) _updatingGuide.Remove(id);
         }
         ReloadPlaylists(null);
         await ShowGuideAsync();
-        if (id == _selectedPlaylist?.Id) Message = outcome;
+        // An automatic update must not cover why the channels could not be loaded.
+        if (id == _selectedPlaylist?.Id && (force || !_failures.ContainsKey(id))) Message = outcome;
     }
 
     /// <summary>The timeline for the channels now listed, or null without a playlist.</summary>
@@ -465,6 +479,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         var wanted = select ?? _selectedPlaylist?.Id ?? PreferredPlaylist;
         _selectedPlaylist = Playlists.FirstOrDefault(p => p.Id == wanted) ?? Playlists.FirstOrDefault();
         Notify(nameof(SelectedPlaylist));
+        Notify(nameof(IsRefreshing));
         NoPlaylists = Playlists.Count == 0;
         if (NoPlaylists) Message = ""; // the view shows how to begin
     }
@@ -505,7 +520,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
 
         var items = new List<FilterItem>
         {
-            new(L.T("All channels"), ChannelFilter.All),
+            new(section is Section.Vod or Section.Radio ? L.T("All") : L.T("All channels"), ChannelFilter.All),
             new(L.T("Favourites"), ChannelFilter.Favourites),
             new(L.T("Recently watched"), ChannelFilter.Recent),
             new(L.T("Continue watching"), ChannelFilter.Continue),
@@ -540,26 +555,38 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         });
         if (version != _version) return; // a newer search or filter has overtaken this one
 
-        var selected = _selectedChannel?.Id;
+        var selected = _selectedChannel;
         Channels = rows;
-        SelectedChannel = rows.FirstOrDefault(r => r.Id == selected);
+        SelectedChannel = selected is null ? null : Same(rows, selected.Id, selected.Key);
         if (playlist is not null && !_refreshing.ContainsKey(playlist.Id))
             Message = rows.Count switch
             {
                 0 when show is not null => L.T("No episodes here."),
                 > 0 when rows.All(r => r.IsFolder) => "",
-                0 => L.T("No channels here."),
-                1 => L.T("1 channel"),
-                _ => L.F("{0:N0} channels", rows.Count),
+                0 when playlist.Refreshed is null && _failures.TryGetValue(playlist.Id, out var failure) => failure,
+                0 => section is Section.Vod or Section.Radio ? L.T("Nothing here.") : L.T("No channels here."),
+                1 => section switch { Section.Vod => L.T("1 title"), Section.Radio => L.T("1 station"), _ => L.T("1 channel") },
+                _ => section switch
+                {
+                    Section.Vod => L.F("{0:N0} titles", rows.Count),
+                    Section.Radio => L.F("{0:N0} stations", rows.Count),
+                    _ => L.F("{0:N0} channels", rows.Count),
+                },
             };
         await ShowGuideAsync();
     }
+
+    // A refresh gives rows new ids, and an old id may then belong to a neighbour. The key stays, but the same channel can
+    // be listed in several categories: the id tells those apart while it is still good.
+    private static ChannelRow? Same(IReadOnlyList<ChannelRow> rows, long? id, string key) =>
+        rows.FirstOrDefault(r => r.Id == id && r.Key == key) ?? rows.FirstOrDefault(r => r.Key == key);
 
     /// <summary>Completes when what has been watched so far is written.</summary>
     public Task HistorySaved { get; private set; } = Task.CompletedTask;
 
     // Versions of the channel that have failed since the user last chose one, so each is tried once.
     private readonly HashSet<(long, string)> _failed = [];
+    private bool _unreachable; // one of them could not be fetched, so a fresh playlist may help
 
     // What the user chose, and when each playlist was last refreshed because nothing in it would play.
     private (string Key, string Name)? _chosen;
@@ -573,11 +600,13 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     /// account blocked. Returns the two names after a change of version, otherwise null.
     /// </summary>
     /// <param name="stillWanted">False once the user has stopped or started something else.</param>
+    /// <param name="unreachable">False when the stream arrived but could not be played: a refresh would not change that.</param>
     public async Task<(string Failed, string Next)?> PlayOtherVersionAsync(ChannelEntry failed,
-        Func<bool>? stillWanted = null, Action? refreshing = null)
+        Func<bool>? stillWanted = null, Action? refreshing = null, bool unreachable = true)
     {
         if (_current is not var (playlistId, key)) return null;
         _failed.Add((playlistId, key));
+        _unreachable |= unreachable;
         var wanted = ChannelMatcher.Version(failed.Name);
         var next = wanted.Key.Length == 0 ? null : await Task.Run(() => _library
             .Channels(playlistId, ChannelFilter.All, wanted.Word, Section.Live)
@@ -591,7 +620,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         if (_current != (playlistId, key) || stillWanted?.Invoke() == false) return null;
         if (next is null)
         {
-            await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing);
+            if (_unreachable) await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing);
             return null;
         }
         Play(next, playlistId, retry: true);
@@ -612,6 +641,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
             ?? _library.Channels(playlistId, ChannelFilter.All, name, Section.Live).FirstOrDefault(r => r.Name == name));
         if (row is null || _current != (playlistId, key) || stillWanted?.Invoke() == false) return;
         _failed.Clear();
+        _unreachable = false;
         Play(row, playlistId, retry: true);
     }
 
@@ -624,20 +654,21 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         }
         if (_selectedPlaylist is not { } playlist) return;
         _failed.Clear();
+        _unreachable = false;
         _chosen = (row.Key, row.Name);
         Play(row, playlist.Id);
     }
 
     private void Play(ChannelRow row, long playlistId, bool retry = false)
     {
-        var channel = _library.Get(row.Id);
+        var channel = _library.Get(playlistId, row.Key, row.Id);
         if (channel is null) return;
         _playing = row.Id;
         var now = (playlistId, row.Key);
         // A switch to another version is not a change of channel for "last channel".
         if (!retry && _current is { } was && was != now) _lastChannel = was;
         _current = now;
-        SelectedChannel = Channels.FirstOrDefault(c => c.Id == row.Id) ?? SelectedChannel;
+        SelectedChannel = Same(Channels, row.Id, row.Key) ?? SelectedChannel;
         _play(channel);
         MarkPlaying();
         // Another version tried because the chosen one failed: nobody chose it, so it is not history.
@@ -667,16 +698,10 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     {
         var playable = Playable();
         if (playable.Count == 0) return;
-        var current = IndexOf(_playing) ?? IndexOf(SelectedChannel?.Id);
-        var next = current is { } i ? (i + direction + playable.Count) % playable.Count : 0;
+        var current = _current is var (playlist, key) && playlist == _selectedPlaylist?.Id ? Same(playable, _playing, key) : null;
+        if (current is null && SelectedChannel is { } selected) current = Same(playable, selected.Id, selected.Key);
+        var next = current is null ? 0 : (playable.ToList().IndexOf(current) + direction + playable.Count) % playable.Count;
         Play(playable[next]);
-
-        int? IndexOf(long? id)
-        {
-            for (var i = 0; i < playable.Count; i++)
-                if (playable[i].Id == id) return i;
-            return null;
-        }
     }
 
     // Shows and seasons are not channels: zapping and typed numbers pass over them.
@@ -715,14 +740,14 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     }
 
     public Task ToggleFavouriteAsync(ChannelRow row) =>
-        row.CanMark ? WriteAsync(id => _library.SetFavourite(id, row.Key, !row.Favourite)) : Task.CompletedTask;
+        row.CanMark ? WriteAsync(id => _library.SetFavourite(id, row.Key, !row.Favourite), categories: false) : Task.CompletedTask;
 
     /// <summary>Whether the listed channels are the favourites, which the user can put in order.</summary>
     public bool ShowingFavourites => _selectedFilter?.Filter.Kind == FilterKind.Favourites;
 
     public async Task MoveFavouriteAsync(ChannelRow row, int by)
     {
-        await WriteAsync(id => _library.MoveFavourite(id, row.Key, by));
+        await WriteAsync(id => _library.MoveFavourite(id, row.Key, by), categories: false);
         SelectedChannel = Channels.FirstOrDefault(c => c.Id == row.Id);
     }
 
@@ -761,7 +786,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         WriteAsync(id => _library.SetGroupHidden(id, group, hidden));
 
     public bool IsGroupHidden(string group) =>
-        _selectedPlaylist is { } p && _library.Groups(p.Id).Any(g => g.Name == group && g.Hidden);
+        _selectedPlaylist is { } p && _library.HiddenGroupNames(p.Id).Contains(group);
 
     /// <summary>Every category of the playlist, whichever section it is in.</summary>
     public IReadOnlyList<GroupInfo> AllGroups() => _selectedPlaylist is { } p ? _library.Groups(p.Id) : [];
@@ -790,13 +815,14 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
 
     public Task ResetCategoriesAsync() => WriteAsync(_library.ResetCategories);
 
-    private async Task WriteAsync(Action<long> write)
+    /// <param name="categories">False when the change cannot touch them, which saves counting a large playlist again.</param>
+    private async Task WriteAsync(Action<long> write, bool categories = true)
     {
         if (_selectedPlaylist is not { } playlist) return;
         try
         {
             await Task.Run(() => write(playlist.Id));
-            await ShowPlaylistAsync();
+            await (categories ? ShowPlaylistAsync() : LoadChannelsAsync());
         }
         catch (Exception ex)
         {
@@ -812,7 +838,11 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         var sourceChanged = true;
         if (id is { } existing)
         {
-            sourceChanged = Playlists.FirstOrDefault(p => p.Id == existing)?.Source != source;
+            var old = Playlists.FirstOrDefault(p => p.Id == existing);
+            sourceChanged = old?.Source != source;
+            // What is still loading from an old address must not end up as the answer for the new one.
+            if (sourceChanged) Cancel(_refreshing, existing);
+            if (sourceChanged || epgHours is not null && (old?.EpgOverride ?? "") != (epgAddress ?? "").Trim()) Cancel(_updatingGuide, existing);
             await Task.Run(() => _library.UpdatePlaylist(existing, name, source, refreshHours));
         }
         var added = id is null;
@@ -824,9 +854,10 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         ReloadPlaylists(id);
         await ShowPlaylistAsync();
         string? refused = null;
-        if (sourceChanged) refused = await RefreshAsync(id!.Value);
+        var cancelled = false;
+        if (sourceChanged) (cancelled, refused) = await RefreshAllAsync(id!.Value);
         else await UpdateGuideIfDueAsync(id!.Value);
-        if (!added) return null;
+        if (!added || cancelled) return null; // cancelled: its address was corrected meanwhile, or it was removed
         // A new login the provider rejects is not kept: every start would open on an empty, broken playlist.
         if (refused is not null) await Task.Run(() => _library.RemovePlaylist(id!.Value));
         // One that failed otherwise stays to be tried again, but does not replace the one that was open.
@@ -836,6 +867,11 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         await ShowPlaylistAsync();
         Message = outcome;
         return refused;
+    }
+
+    private static void Cancel(Dictionary<long, CancellationTokenSource> running, long id)
+    {
+        if (running.Remove(id, out var cancel)) cancel.Cancel();
     }
 
     public Playback.DrmSettings? Drm(long playlistId) => _library.Drm(playlistId);
@@ -855,7 +891,8 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
 
     public async Task RemoveAsync(Playlist playlist)
     {
-        if (_refreshing.TryGetValue(playlist.Id, out var running)) running.Cancel();
+        Cancel(_refreshing, playlist.Id);
+        Cancel(_updatingGuide, playlist.Id);
         await Task.Run(() => _library.RemovePlaylist(playlist.Id));
         _selectedPlaylist = null;
         _selectedFilter = null;
@@ -867,18 +904,22 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     }
 
     /// <returns>Why the provider refused the login, if it did.</returns>
-    public async Task<string?> RefreshAsync(long id)
+    public async Task<string?> RefreshAsync(long id) => (await RefreshAllAsync(id)).Refused;
+
+    private async Task<(bool Cancelled, string? Refused)> RefreshAllAsync(long id)
     {
-        var refused = await RefreshChannelsAsync(id);
-        await UpdateGuideIfDueAsync(id);
-        return refused;
+        var result = await RefreshChannelsAsync(id);
+        if (!result.Cancelled) await UpdateGuideIfDueAsync(id);
+        return result;
     }
 
-    private async Task<string?> RefreshChannelsAsync(long id)
+    private async Task<(bool Cancelled, string? Refused)> RefreshChannelsAsync(long id)
     {
-        if (_refreshing.ContainsKey(id) || Playlists.FirstOrDefault(p => p.Id == id) is not { } playlist) return null;
+        if (_refreshing.ContainsKey(id) || Playlists.FirstOrDefault(p => p.Id == id) is not { } playlist) return (false, null);
         using var cancel = new CancellationTokenSource();
         _refreshing[id] = cancel;
+        _failures.Remove(id);
+        Notify(nameof(IsRefreshing));
         Message = L.F("Loading {0}…", playlist.Name);
         string? outcome = null, refused = null;
         try
@@ -891,20 +932,26 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
                 outcome = L.F("Could not update the episodes of: {0}", string.Join(", ", result.FailedShows));
                 Log.Warn($"playlist {id}: {result.FailedShows.Count} shows failed");
             }
+            if (result.FailedLists.Count > 0)
+            {
+                outcome = string.Join(" ", new[] { L.F("Could not update: {0}", string.Join(", ", result.FailedLists)), outcome }.OfType<string>());
+                Log.Warn($"playlist {id}: {result.FailedLists.Count} lists failed");
+            }
         }
         catch (OperationCanceledException)
         {
-            return null;
+            return (true, null);
         }
         catch (Exception ex) // the UI boundary: whatever went wrong is shown, and the old channels stay
         {
             if (ex is Playlists.LoginRefusedException) refused = ex.Message;
-            outcome = $"{playlist.Name}: {ex.Message}";
+            _failures[id] = outcome = $"{playlist.Name}: {ex.Message}";
             Log.Warn($"playlist {id} failed: {ex.Message}");
         }
         finally
         {
-            _refreshing.Remove(id);
+            if (_refreshing.GetValueOrDefault(id) == cancel) _refreshing.Remove(id);
+            Notify(nameof(IsRefreshing));
         }
 
         ReloadPlaylists(null);
@@ -912,7 +959,7 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         if (id == _selectedPlaylist?.Id) LeaveShow(); // the episodes being listed may have gone
         await ShowPlaylistAsync();
         if (outcome is not null) Message = outcome;
-        return refused;
+        return (false, refused);
     }
 
     private Task UpdateGuideIfDueAsync(long id)

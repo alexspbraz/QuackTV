@@ -15,8 +15,6 @@ public static partial class UrlPolicy
     [GeneratedRegex(@"^(file:///)?[a-z]:[\\/]", RegexOptions.IgnoreCase)]
     private static partial Regex DrivePath();
 
-    /// <summary>"/..." or "file:///...": one leading slash, so never "//server/share".</summary>
-
     public static bool IsAllowed(string? url, UrlSource source = UrlSource.Typed)
     {
         if (string.IsNullOrWhiteSpace(url) || url.Any(char.IsControl)) return false;

@@ -82,6 +82,35 @@ class SeriesImportTest {
         assertEquals(6, rows(ChannelQuery(id)).size)
     }
 
+    @Test fun oneShowWhateverItsSpellingAndEpisodesMovedAmongTheFilms() = runBlocking {
+        file.writeText(
+            "#EXTM3U\n#EXTINF:-1,Série S01E01\nhttp://h/series/1.mp4\n#EXTINF:-1,SERIE S01E02\nhttp://h/series/2.mp4\n" +
+                "#EXTINF:-1 group-title=\"G\",serie S01E03\nhttp://h/3\n#EXTINF:-1 group-title=\"G\",Other\nhttp://h/4\n",
+        )
+        val id = repo.addPlaylist("m", Uri.fromFile(file).toString(), 24, null)
+        repo.refreshPlaylist(id)
+        assertEquals(listOf("Série"), rows(vod(id, VodView.SHOWS)).map { it.name })
+        assertEquals(2, rows(vod(id, show = "Série")).size)
+        repo.setGroupKind(id, "G", Kind.VOD)
+        assertEquals(listOf(1, 2, 3), db.dao().episodesOf(rows(vod(id, show = "Série"))))
+        assertEquals(listOf("Other"), rows(vod(id, VodView.FILMS)).map { it.name })
+    }
+
+    private suspend fun app.quacktv.data.LibraryDao.episodesOf(rows: List<app.quacktv.data.ChannelRow>) = rows.map { channel(it.id)!!.episode }
+
+    @Test fun aTypedNumberFindsThePlaylistsOwnFirst() = runBlocking {
+        file.writeText("#EXTM3U\n#EXTINF:-1,A\nhttp://h/1\n#EXTINF:-1,B\nhttp://h/2\n#EXTINF:-1 tvg-chno=\"2\",C\nhttp://h/3\n")
+        val id = repo.addPlaylist("n", Uri.fromFile(file).toString(), 24, null)
+        repo.refreshPlaylist(id)
+        val rows = rows(ChannelQuery(id))
+        assertEquals(listOf(1, 2, 2), rows.map { it.number })
+        suspend fun typed(n: Int) = db.dao().channelByNumber(id, n, Kind.LIVE)
+        assertEquals(rows[0].id, typed(1))
+        assertEquals(rows[2].id, typed(2))
+        repo.setHidden(rows[2], true)
+        assertEquals(rows[1].id, typed(2))
+    }
+
     // Moving through a list in id order looks up only the next row; it must agree with reading the whole list.
     @Test fun movesThroughAListAsIfItWereReadWhole() = runBlocking {
         file.writeText("#EXTM3U\n" + (1..12).joinToString("") { "#EXTINF:-1 group-title=\"G${it % 3}\",C${20 - it}\nhttp://h/live/$it.ts\n" })

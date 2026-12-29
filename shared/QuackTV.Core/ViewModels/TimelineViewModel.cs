@@ -31,6 +31,7 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
     private GuideDay? _selectedDay;
     private string _search = "", _channelName = "";
     private IReadOnlyList<ProgrammeHit> _results = [];
+    private ProgrammeHit? _selectedResult;
     private int _searchVersion;
 
     public TimelineViewModel(Library library, long playlistId, IReadOnlyList<ChannelRow> channels,
@@ -121,6 +122,29 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
     public IReadOnlyList<ProgrammeHit> Results { get => _results; private set => Change(ref _results, value); }
     public bool Searching => _search.Trim().Length > 0;
 
+    /// <summary>The highlighted search result: it can be read about, played and reminded of without leaving the search.</summary>
+    public ProgrammeHit? SelectedResult
+    {
+        get => _selectedResult;
+        set
+        {
+            if (!Change(ref _selectedResult, value)) return;
+            if (value is not null) Target(value);
+            else if (_selectedChannel is { } row) Select(row, _focusTime); // back to the grid's own choice
+        }
+    }
+
+    private void Target(ProgrammeHit hit)
+    {
+        // The channel may be outside the group the grid is showing; it can still be read about and played.
+        _target = Listed(hit) ?? new ChannelRow(hit.ChannelId, hit.Key, hit.ChannelName, "", false, false, null);
+        SelectedChannelName = hit.ChannelName;
+        Selected = hit.Airing;
+    }
+
+    private ChannelRow? Listed(ProgrammeHit hit) =>
+        Channels.FirstOrDefault(c => c.Id == hit.ChannelId) ?? Channels.FirstOrDefault(c => c.Key == hit.Key);
+
     public string Search
     {
         get => _search;
@@ -130,7 +154,7 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
             Notify(nameof(Searching));
             _searchDelay.Stop();
             if (Searching) _searchDelay.Start();
-            else Results = [];
+            else (SelectedResult, Results) = (null, []);
         }
     }
 
@@ -146,7 +170,7 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
     {
         _focusTime = Now;
         ViewStart = Floor(Now);
-        if (_selectedChannel is { } row) Selected = At(row, _focusTime);
+        if (_selectedResult is null && _selectedChannel is { } row) Selected = At(row, _focusTime);
     }
 
     public void Move(TimeSpan by) => Show(ViewStart + by);
@@ -156,13 +180,15 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
     {
         _focusTime = time;
         SelectedChannel = row;
+        _target = row; // also when the grid was on it already and a search result was being read
+        SelectedChannelName = row.Name;
         Selected = At(row, time);
     }
 
     /// <summary>The next (+1) or previous (-1) programme on the selected channel.</summary>
     public void Step(int direction)
     {
-        if (SelectedChannel is not { } row) return;
+        if (SelectedChannel is not { } row || _selectedResult is not null) return;
         var programmes = Programmes(row.Key);
         var current = Selected?.Start ?? _focusTime;
         var next = direction > 0
@@ -181,20 +207,18 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
         var version = ++_searchVersion;
         var (text, now) = (Search, Now);
         var hits = await Task.Run(() => _library.SearchProgrammes(_playlistId, text, now));
-        if (version == _searchVersion && text == Search) Results = hits;
+        if (version != _searchVersion || text != Search) return;
+        SelectedResult = null; // it belongs to the list being replaced
+        Results = hits;
     }
 
     public void Open(ProgrammeHit hit)
     {
         Search = "";
-        var listed = Channels.FirstOrDefault(c => c.Id == hit.ChannelId) ?? Channels.FirstOrDefault(c => c.Key == hit.Key);
         _focusTime = hit.Airing.Start;
         ViewStart = Floor(hit.Airing.Start);
-        // The channel may be outside the group the grid is showing; it can still be read about and played.
-        SelectedChannel = listed;
-        _target = listed ?? new ChannelRow(hit.ChannelId, hit.Key, hit.ChannelName, "", false, false, null);
-        SelectedChannelName = hit.ChannelName;
-        Selected = hit.Airing;
+        SelectedChannel = Listed(hit);
+        Target(hit);
     }
 
     public void PlaySelected()
@@ -208,7 +232,7 @@ public sealed class TimelineViewModel : INotifyPropertyChanged
         var latest = Floor(Now.AddDays(7));
         ViewStart = Floor(start < earliest ? earliest : start > latest ? latest : start);
         _focusTime = ViewStart;
-        if (_selectedChannel is { } row) Selected = At(row, _focusTime);
+        if (_selectedResult is null && _selectedChannel is { } row) Selected = At(row, _focusTime);
     }
 
     private Airing? At(ChannelRow row, DateTimeOffset time) =>

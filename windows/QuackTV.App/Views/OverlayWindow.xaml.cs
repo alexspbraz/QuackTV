@@ -9,13 +9,15 @@ public partial class OverlayWindow : Window
 {
     private readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(3) };
     private Point _lastMouse;
+    private bool _tabbing; // the keyboard is walking the controls
 
     public OverlayWindow()
     {
         InitializeComponent();
         _hide.Tick += (_, _) =>
         {
-            if (Bar.IsMouseOver || Bar.MenuOpen) return;
+            // Focus left behind by a mouse click does not count, or the bar would never hide.
+            if (Bar.IsMouseOver || Bar.MenuOpen || _tabbing && Bar.IsKeyboardFocusWithin) return;
             _hide.Stop();
             Bar.Visibility = Visibility.Collapsed;
             Cursor = Cursors.None;
@@ -25,11 +27,24 @@ public partial class OverlayWindow : Window
             if (IsVisible) ShowControls();
             else _hide.Stop();
         };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Tab) return;
+            _tabbing = true;
+            var wasHidden = Bar.Visibility != Visibility.Visible;
+            ShowControls();
+            if (!wasHidden && Bar.IsKeyboardFocusWithin) return;
+            UpdateLayout();
+            Bar.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            e.Handled = true;
+        };
+        PreviewMouseDown += (_, _) => _tabbing = false;
         MouseMove += (_, e) =>
         {
             var position = e.GetPosition(this);
             if (position == _lastMouse) return; // WPF also raises this when content changes under a still mouse
             _lastMouse = position;
+            _tabbing = false;
             ShowControls();
         };
     }

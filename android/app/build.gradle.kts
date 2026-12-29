@@ -8,6 +8,10 @@ plugins {
 
 val commits = providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
     .standardOutput.asText.map { it.trim().toIntOrNull() ?: 1 }
+// Without git, from a shallow clone or after another history restart the number falls, and phones refuse the update.
+if (1000 + commits.get() < 1011 && gradle.startParameter.taskNames.any {
+        it.contains("release", ignoreCase = true) || it.substringAfterLast(':') in listOf("assemble", "build", "bundle")
+    }) throw GradleException("versionCode would be below 1011, that of 1.0.1. Build a release from a full clone.")
 val signing = rootProject.file("keystore.properties").takeIf { it.exists() }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,6 +72,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.LayoutDirection
 import app.quacktv.R
 import app.quacktv.core.Kind
 import app.quacktv.data.Airing
@@ -192,13 +200,22 @@ fun Line(
     value: String? = null,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    /** For an on/off line: a screen reader calls it a switch. */
+    checked: Boolean? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().focusRing().clip(RoundedCornerShape(8.dp))
             // A fill, not coloured text: accent on the focus tint is too faint to read in the light theme.
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .semantics { if (selected) this.selected = true }
+            .markedIf(selected, Accent)
+            .semantics {
+                if (selected) this.selected = true
+                if (checked != null) {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(checked)
+                }
+            }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,6 +258,12 @@ fun Logo(url: String?, name: String, show: Boolean, size: Dp = 48.dp) {
     }
 }
 
+/** A bar at the start of the chosen or playing line: its tint alone is faint. */
+private fun Modifier.markedIf(on: Boolean, colour: Color) = if (!on) this else drawBehind {
+    val width = 4.dp.toPx()
+    drawRect(colour, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f), Size(width, size.height))
+}
+
 private fun Modifier.rowDivider(colour: Color) = drawBehind {
     drawLine(colour, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
 }
@@ -254,6 +277,7 @@ fun ChannelLine(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
+    height: Dp = 72.dp,
     onClick: () -> Unit,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -264,10 +288,14 @@ fun ChannelLine(
     }
     val current = row != null && playing == row.id
     Row(
-        modifier.fillMaxWidth().height(72.dp).rowDivider(MaterialTheme.colorScheme.outlineVariant).focusRing().clip(RoundedCornerShape(8.dp))
+        modifier.fillMaxWidth().height(height).rowDivider(MaterialTheme.colorScheme.outlineVariant).focusRing().clip(RoundedCornerShape(8.dp))
             .background(if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .markedIf(current, Accent)
             // Placeholders stay focusable, so a held D-pad key never loses its place.
-            .combinedClickable(onClick = { if (row != null) onClick() }, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = { if (row != null) onClick() }, onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null && row?.show == false) tr("Channel menu") else null,
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -341,13 +369,28 @@ fun SeekBar(vm: AppViewModel, modifier: Modifier = Modifier, touch: Boolean, col
     }
 }
 
+/** A filter chip whose chosen state also has an outline: the tint alone is faint. */
+@Composable
+fun Chip(selected: Boolean, onClick: () -> Unit, label: String, modifier: Modifier = Modifier) = FilterChip(
+    selected, onClick, { Text(label) }, modifier,
+    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, // Not the accent: that is what the remote's focus looks like.
+    selectedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, selectedBorderWidth = 2.dp),
+)
+
+/** A line of text on the picture, read out by a screen reader. */
+@Composable
+fun OverPicture(text: String, modifier: Modifier = Modifier) = Text(
+    text, color = Color.White,
+    modifier = modifier.announced().background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(12.dp),
+)
+
 /**
  * The video picture with subtitles, buffering spinner and status message. Controls are drawn by each interface.
  * [hint]: say to choose a channel when nothing plays.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun Video(vm: AppViewModel, modifier: Modifier = Modifier, hint: Boolean = true) {
+fun Video(vm: AppViewModel, modifier: Modifier = Modifier, hint: Boolean = true, messages: Boolean = true) {
     val state by vm.player.collectAsStateWithLifecycle()
     val player by vm.engine.player.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -419,13 +462,8 @@ fun Video(vm: AppViewModel, modifier: Modifier = Modifier, hint: Boolean = true)
                     }
                 }
             }
-            state.message?.let {
-                Text(
-                    it, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).announced()
-                        .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(8.dp)).padding(12.dp),
-                )
-            }
+            // At the top: the banner, the channel list and the phone's controls all come from below or the side.
+            if (messages) state.notice?.let { OverPicture(it, Modifier.align(Alignment.TopCenter).padding(24.dp)) }
             if (hint && state.channel == null) Text(tr("Choose a channel"), color = Color.Gray)
             // Radio has no picture; show what is on instead of a black screen.
             state.channel?.takeIf { it.kind == Kind.RADIO && state.width == 0 }?.let {

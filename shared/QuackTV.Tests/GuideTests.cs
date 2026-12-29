@@ -133,6 +133,63 @@ public sealed class GuideTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guide_nested_without_end_is_refused_and_the_stored_one_stays()
+    {
+        var id = await Playlist(Guide(Programme("one.pt", -1, 1, "Now")));
+        await _epg.RefreshAsync(id);
+        // Deep enough to end the process if it were read; a thousand levels less than that already is no guide.
+        var deep = string.Concat(Enumerable.Repeat("<a>", 100_000)) + string.Concat(Enumerable.Repeat("</a>", 100_000));
+        await File.WriteAllTextAsync(_library.Playlists().Single(p => p.Id == id).EpgOverride!, Guide(Programme("one.pt", -1, 1, deep)));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _epg.RefreshAsync(id));
+
+        Assert.Equal("Now", _library.OnAir(id, _now).Values.First().Title);
+    }
+
+    [Fact]
+    public async Task What_comes_before_an_error_is_used_unless_the_stored_guide_holds_as_much()
+    {
+        var id = await Playlist(Guide(Programme("one.pt", -1, 1, "First"), Programme("one.pt", 1, 2, "Second")) + "<broken");
+
+        var failure = Assert.Single((await _epg.RefreshAsync(id)).Failures);
+        Assert.Equal((1, "The guide has an error: only the part before it was read."), (failure.Position, failure.Message));
+        Assert.Equal("First", _library.OnAir(id, _now)[Key(id, "One")].Title);
+
+        File.WriteAllText(Path.Combine(_dir, "guide.xml"), Guide(Programme("one.pt", -1, 1, "Less")) + "<broken");
+        await Assert.ThrowsAsync<System.Xml.XmlException>(() => _epg.RefreshAsync(id));
+        Assert.Equal("First", _library.OnAir(id, _now)[Key(id, "One")].Title);
+    }
+
+    [Fact]
+    public async Task A_guide_cut_at_the_kept_days_is_fetched_again_before_it_runs_out()
+    {
+        var id = await Playlist(Guide(Programme("one.pt", -1, 1, "Now")));
+        var kept = TimeSpan.FromDays(8);
+        void Store(double firstDay, double lastDay) => _library.ReplaceGuide(id, Enumerable.Range(0, (int)((lastDay - firstDay) * 4))
+            .Select(i => _now.AddDays(firstDay).AddHours(i * 6).ToUnixTimeSeconds())
+            .Select(start => (object)new Programme("one.pt", start, start + 21600, "P", null, null, null, null)), _now.AddDays(-30), _now.AddDays(30), "\"e\"");
+
+        Store(-1, 7); // just stored
+        Assert.False(_library.GuideRunsOut(id, "", _now, kept));
+        Store(-5, 3); // four days later
+        Assert.True(_library.GuideRunsOut(id, "", _now, kept));
+        Store(-1, 2); // a guide that never had more
+        Assert.False(_library.GuideRunsOut(id, "", _now, kept));
+        Assert.False(_library.GuideRunsOut(id, "none", _now, kept));
+    }
+
+    [Fact]
+    public async Task Search_is_not_used_up_by_hidden_channels()
+    {
+        var id = await Playlist(Guide([.. Enumerable.Range(0, 250).Select(i => Programme("one.pt", 1 + i / 100.0, 1.01 + i / 100.0, "News")), Programme("two.pt", 9, 10, "News")]));
+        await _epg.RefreshAsync(id);
+        _library.SetMapping(id, Key(id, "Second"), "two.pt");
+        _library.SetHidden(id, Key(id, "One"), true);
+
+        Assert.Equal("Second", Assert.Single(_library.SearchProgrammes(id, "news", _now)).ChannelName);
+    }
+
+    [Fact]
     public async Task A_bad_download_keeps_the_stored_guide()
     {
         var id = await Playlist(Guide(Programme("one.pt", -1, 1, "Kept")));

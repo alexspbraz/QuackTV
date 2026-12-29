@@ -12,6 +12,10 @@
         <BooleanToVisibilityConverter x:Key="Visible" />
     </UserControl.Resources>
     <Grid Margin="10,8,10,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="*" />
@@ -54,15 +58,15 @@
                         </DataTrigger>
                         <!-- Last, so it wins: only the plain text colour is readable on the accent tint. -->
                         <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                            <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource TextBrush}" />
-                            <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                            <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
                         </DataTrigger>
                     </DataTemplate.Triggers>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <DockPanel Grid.Column="1" Margin="12,0,0,8">
+        <DockPanel x:Name="Details" Grid.Column="1" Margin="12,0,0,8">
         <WrapPanel DockPanel.Dock="Bottom">
             <WrapPanel.Style>
                 <Style TargetType="WrapPanel">
@@ -75,11 +79,22 @@
                     </Style.Triggers>
                 </Style>
             </WrapPanel.Style>
-            <Button Click="OnPlay" Margin="0,4,8,0" Content="{l:T 'Play channel'}" />
+            <Button Click="OnPlay" Margin="0,4,8,0">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Content" Value="{l:T 'Play channel'}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedChannel.Kind}" Value="Vod">
+                                <Setter Property="Content" Value="{l:T 'Play'}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
             <Button Click="OnRemind" Margin="0,4,0,0" Content="{Binding RemindLabel, Mode=OneWay}"
                     Visibility="{Binding CanRemind, Converter={StaticResource Visible}}" ToolTip="{l:T 'Reminders only appear while QuackTV is running.'}" />
         </WrapPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="Description" VerticalScrollBarVisibility="Auto">
             <StackPanel DataContext="{Binding SelectedProgramme}">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding SubTitle}" TextWrapping="Wrap" />
@@ -100,7 +115,10 @@
                         <DataTrigger Binding="{Binding Upcoming.Count}" Value="0">
                             <Setter Property="Visibility" Value="Visible" />
                         </DataTrigger>
-                        <!-- Last, so it wins. -->
+                        <!-- Last, so they win. A film has no programme guide to miss. -->
+                        <DataTrigger Binding="{Binding SelectedChannel.Kind}" Value="Vod">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding SelectedChannel}" Value="{x:Null}">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>

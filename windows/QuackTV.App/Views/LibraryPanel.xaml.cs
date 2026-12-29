@@ -393,6 +393,8 @@ public partial class LibraryPanel : UserControl
         if (dialog.ShowDialog() == true) await Model.SaveAsync(playlist.Id, dialog.PlaylistName, dialog.Source, dialog.RefreshHours, dialog.EpgAddress, dialog.EpgHours, true, dialog.Drm);
     }
 
+    private void OnEdit(object sender, RoutedEventArgs e) => Edit();
+
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         if (Model.SelectedPlaylist is { } playlist) await Model.RefreshAsync(playlist.Id);

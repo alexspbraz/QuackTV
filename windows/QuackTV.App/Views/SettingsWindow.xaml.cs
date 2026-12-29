@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Automation;
 using QuackTV.Core;
 using QuackTV.Core.Localization;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -26,6 +27,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(AppSettings settings, AppPaths paths, PlayerViewModel player, LibraryViewModel? library)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         (_settings, _paths, _player, _library) = (settings, paths, player, library);
         HistoryButton.IsEnabled = ExportButton.IsEnabled = RestoreButton.IsEnabled = library is not null;
 
@@ -182,9 +184,11 @@ public partial class SettingsWindow : Window
     {
         if (_library is null) return;
         IsEnabled = false;
+        _restoring = true;
         try
         {
             if (!await RestoreAsync(this, _library, _settings)) return;
+            _restoring = false; // or the close below would be refused
             Restored = true;
             DialogResult = true;
         }
@@ -194,8 +198,18 @@ public partial class SettingsWindow : Window
         }
         finally
         {
+            _restoring = false;
             IsEnabled = true;
         }
+    }
+
+    private bool _restoring;
+
+    // IsEnabled does not cover the title bar: closing now would lose the restored settings.
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        e.Cancel = _restoring;
+        base.OnClosing(e);
     }
 
     /// <summary>Asks for a backup, restores it and says what came back.</summary>

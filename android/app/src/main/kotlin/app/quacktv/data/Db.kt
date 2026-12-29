@@ -276,8 +276,12 @@ interface LibraryDao {
     @Query("SELECT id FROM channel WHERE playlistId = :playlistId AND `key` = :key LIMIT 1")
     suspend fun channelId(playlistId: Long, key: String): Long?
     // Xtream episodes are numbered within their show, and a show's own row cannot be played.
-    @Query("""SELECT id FROM channel WHERE playlistId = :playlistId AND number = :number AND kind = :kind AND url <> '' AND showId IS NULL
-        ORDER BY id LIMIT 1""")
+    // The playlist's own numbers win; places in the list, given to channels without one, are stored below zero.
+    @Query("""SELECT c.id FROM channel c WHERE c.playlistId = :playlistId AND c.number IN (:number, -:number) AND c.kind = :kind
+        AND c.url <> '' AND c.showId IS NULL
+        AND NOT EXISTS(SELECT 1 FROM hidden h WHERE h.playlistId = c.playlistId AND h.`key` = c.`key`)
+        AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlistId = c.playlistId AND g.grp = c.grp)
+        ORDER BY c.number DESC, c.id LIMIT 1""")
     suspend fun channelByNumber(playlistId: Long, number: Int, kind: Int): Long?
 
     // Series. :show is the show's key (see ChannelRow.showKey).
@@ -288,10 +292,11 @@ interface LibraryDao {
     suspend fun showRow(playlistId: Long, showId: String): Channel?
     @Query("SELECT * FROM channel WHERE playlistId = :playlistId AND showId = :showId AND url <> '' ORDER BY id")
     suspend fun episodes(playlistId: Long, showId: String): List<Channel>
-    /** Shows with a favourite, history or resume point: their episodes are fetched again on a refresh. */
+    /** Shows with a favourite, resume point or place among the last 300 watched: their episodes are fetched again on a refresh. */
     @Query("""SELECT DISTINCT c.showId FROM channel c WHERE c.playlistId = :playlistId AND c.showId IS NOT NULL AND c.url <> '' AND (
         EXISTS(SELECT 1 FROM favourite f WHERE f.playlistId = c.playlistId AND f.`key` = c.`key`)
-        OR EXISTS(SELECT 1 FROM history h WHERE h.playlistId = c.playlistId AND h.`key` = c.`key`)
+        OR EXISTS(SELECT 1 FROM history h WHERE h.playlistId = c.playlistId AND h.`key` = c.`key`
+            AND h.watched > (SELECT MAX(watched) FROM history) - 300)
         OR EXISTS(SELECT 1 FROM resume_point r WHERE r.playlistId = c.playlistId AND r.`key` = c.`key`))""")
     suspend fun usedShows(playlistId: Long): List<String>
 
@@ -364,6 +369,15 @@ interface LibraryDao {
         WHERE playlistId = :playlistId AND `key` IN (SELECT `key` FROM channel_edit WHERE playlistId = :playlistId)""")
     suspend fun applyChannelEdits(playlistId: Long)
 
+    /** Moved among the films by the user: their names were not read as episodes when they were stored. */
+    @Query("""SELECT id, `key`, tvgId, tvgName, name FROM channel WHERE playlistId = :playlistId AND id > :after AND kind = 1
+        AND detectedKind <> 1 AND series IS NULL AND showId IS NULL AND url <> '' ORDER BY id LIMIT :limit""")
+    suspend fun movedToFilms(playlistId: Long, after: Long, limit: Int): List<MatchRow>
+    @Query("SELECT DISTINCT series FROM channel WHERE playlistId = :playlistId AND series IS NOT NULL AND showId IS NULL")
+    suspend fun seriesNames(playlistId: Long): List<String>
+    @Query("UPDATE channel SET series = :series, season = :season, episode = :episode WHERE id = :id")
+    suspend fun setEpisode(id: Long, series: String, season: Int, episode: Int)
+
     /** The playlist's own names of the categories now shown as [grp], leaving out channels moved there one by one. */
     @Query("""SELECT DISTINCT c.sourceGrp FROM channel c WHERE c.playlistId = :playlistId AND c.grp = :grp
         AND NOT EXISTS(SELECT 1 FROM channel_edit x WHERE x.playlistId = c.playlistId AND x.`key` = c.`key` AND x.grp IS NOT NULL)""")
@@ -399,6 +413,8 @@ interface LibraryDao {
     @Insert suspend fun insertAirings(items: List<Airing>)
     @Query("DELETE FROM epg_channel WHERE playlistId = :playlistId AND source = :source") suspend fun deleteGuideChannels(playlistId: Long, source: String)
     @Query("DELETE FROM programme WHERE playlistId = :playlistId AND source = :source") suspend fun deleteAirings(playlistId: Long, source: String)
+    @Query("SELECT COUNT(*) FROM programme WHERE playlistId = :playlistId AND source = :source AND stop > :after")
+    suspend fun airingCount(playlistId: Long, source: String, after: Long): Int
     @Query("SELECT DISTINCT channel FROM programme WHERE playlistId = :playlistId AND source = :source") suspend fun airingIds(playlistId: Long, source: String): List<String>
     @Query("SELECT xmltvId FROM epg_channel WHERE playlistId = :playlistId AND source = :source") suspend fun guideChannelIds(playlistId: Long, source: String): List<String>
     @Query("DELETE FROM programme WHERE playlistId = :playlistId AND source = :source AND channel IN (:ids)")
@@ -410,7 +426,9 @@ interface LibraryDao {
     @Query("SELECT * FROM guide_source WHERE playlistId = :playlistId AND sourceKey = :sourceKey") suspend fun guideValidators(playlistId: Long, sourceKey: String): GuideSource?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(item: GuideSource)
     @Query("DELETE FROM guide_source WHERE playlistId = :playlistId") suspend fun deleteGuideValidators(playlistId: Long)
-    @Query("DELETE FROM programme WHERE stop < :before") suspend fun deleteOldAirings(before: Long)
+    @Query("UPDATE programme SET source = :to WHERE playlistId = :playlistId AND source = :from") suspend fun moveAirings(playlistId: Long, from: String, to: String)
+    // Not a stop still to be filled in (0): that is a guide being read.
+    @Query("DELETE FROM programme WHERE stop < :before AND stop > 0") suspend fun deleteOldAirings(before: Long)
 
     // No stop time: it lasts until the next programme of the same guide starts, or an hour.
     @Query("""UPDATE programme SET stop = COALESCE((SELECT MIN(n.start) FROM programme n
@@ -424,9 +442,11 @@ interface LibraryDao {
         FROM epg_channel WHERE playlistId = :playlistId ORDER BY names COLLATE NOCASE LIMIT 100000""")
     suspend fun guideChannels(playlistId: Long): List<GuideChannel>
 
+    // A source with "+" is a guide still being read.
     @Query("""SELECT id, playlistId, channel, start, stop, substr(title, 1, 8192) AS title, '' AS search, substr(subTitle, 1, 8192) AS subTitle,
         substr(description, 1, 8192) AS description, substr(category, 1, 8192) AS category, substr(episode, 1, 8192) AS episode, source
         FROM programme WHERE playlistId = :playlistId AND channel = :channel AND stop > :from AND start < :to
+        AND substr(source, 1, 1) <> '+'
         ORDER BY start LIMIT :limit""")
     suspend fun schedule(playlistId: Long, channel: String, from: Long, to: Long, limit: Int): List<Airing>
 
@@ -451,7 +471,8 @@ interface LibraryDao {
               AND NOT EXISTS(SELECT 1 FROM hidden h WHERE h.playlistId = :playlistId AND h.`key` = c2.`key`)
               AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlistId = :playlistId AND g.grp = c2.grp)
             LIMIT 1)
-        WHERE p.playlistId = :playlistId AND p.stop > :notEndedBy AND p.search LIKE :pattern ESCAPE '\'
+        WHERE p.playlistId = :playlistId AND p.stop + CAST(c.shift * 3600 AS INTEGER) > :notEndedBy
+            AND substr(p.source, 1, 1) <> '+' AND p.search LIKE :pattern ESCAPE '\'
         ORDER BY p.start LIMIT 100""")
     suspend fun searchAirings(playlistId: Long, pattern: String, notEndedBy: Long): List<SearchHit>
 }

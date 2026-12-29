@@ -30,7 +30,21 @@
             </StackPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap">
+                    <!-- Said by a screen reader when the arrows move to another programme: the grid is only painted. -->
+                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                        <controls:Live.Text>
+                            <MultiBinding StringFormat="{}{0} {1}">
+                                <Binding Path="Selected.Title" FallbackValue="" />
+                                <Binding Path="Selected.Start" FallbackValue="" />
+                            </MultiBinding>
+                        </controls:Live.Text>
+                        <AutomationProperties.Name>
+                            <MultiBinding StringFormat="{}{0}, {1}, {2}">
+                                <Binding Path="SelectedChannelName" />
+                                <Binding Path="Selected.Title" FallbackValue="" />
+                                <Binding Path="Selected.Start" Converter="{StaticResource LocalTime}" FallbackValue="" />
+                            </MultiBinding>
+                        </AutomationProperties.Name>
                         <Run Text="{Binding SelectedChannelName, Mode=OneWay}" Foreground="{DynamicResource MutedTextBrush}" />
                         <Run Text="  " />
                         <Run Text="{Binding Selected.Title, Mode=OneWay}" />
@@ -77,7 +91,7 @@
                 </ListBox>
             </DockPanel>
 
-            <ListBox x:Name="Results" ItemsSource="{Binding Results}" Visibility="{Binding Searching, Converter={StaticResource Visible}}"
+            <ListBox x:Name="Results" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Visibility="{Binding Searching, Converter={StaticResource Visible}}"
                      Background="{DynamicResource PanelBrush}"
                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      MouseDoubleClick="OnResultDoubleClick" AutomationProperties.Name="{l:T 'Search results'}">
@@ -86,8 +100,9 @@
                         <Setter Property="AutomationProperties.Name" Value="{Binding Airing.Title}" />
                         <Setter Property="AutomationProperties.HelpText">
                             <Setter.Value>
-                                <MultiBinding StringFormat="{}{0:ddd d MMM  HH:mm}, {1}">
+                                <MultiBinding StringFormat="{}{0:ddd d MMM}  {1}, {2}">
                                     <Binding Path="Airing.Start.LocalDateTime" />
+                                    <Binding Path="Airing.Start" Converter="{StaticResource LocalTime}" />
                                     <Binding Path="ChannelName" />
                                 </MultiBinding>
                             </Setter.Value>
@@ -97,13 +112,30 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <DockPanel>
-                            <TextBlock DockPanel.Dock="Left" Width="170" Text="{Binding Airing.Start.LocalDateTime, StringFormat='{}{0:ddd d MMM  HH:mm}'}" Foreground="{DynamicResource MutedTextBrush}" />
-                            <TextBlock DockPanel.Dock="Right" Width="200" Text="{Binding ChannelName}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock x:Name="When" DockPanel.Dock="Left" Width="170" Foreground="{DynamicResource MutedTextBrush}">
+                                <TextBlock.Text>
+                                    <!-- The converter follows the Windows clock; a StringFormat would not. -->
+                                    <MultiBinding StringFormat="{}{0:ddd d MMM}  {1}">
+                                        <Binding Path="Airing.Start.LocalDateTime" />
+                                        <Binding Path="Airing.Start" Converter="{StaticResource LocalTime}" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                            <TextBlock x:Name="Where" DockPanel.Dock="Right" Width="200" Text="{Binding ChannelName}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}" />
                             <TextBlock Text="{Binding Airing.Title}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <Setter TargetName="When" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                                <Setter TargetName="Where" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            <TextBlock x:Name="NoResults" IsHitTestVisible="False" Foreground="{DynamicResource MutedTextBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                       controls:Live.Text="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </Grid>
     </DockPanel>
 </Window>

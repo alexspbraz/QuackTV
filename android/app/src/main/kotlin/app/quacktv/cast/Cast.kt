@@ -20,6 +20,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
@@ -101,6 +103,11 @@ fun discover(context: Context): Flow<List<CastDevice>> = channelFlow {
         }
     }
     awaitClose { listeners.forEach { runCatching { manager.stopServiceDiscovery(it) } } }
+}
+
+/** A TV remembered from before, as it answers now; null when it is not on this network. */
+suspend fun findAgain(context: Context, device: CastDevice): CastDevice? = withTimeoutOrNull(6_000) {
+    discover(context).mapNotNull { found -> found.firstOrNull { it.google == device.google && it.key == device.key } }.first()
 }
 
 @Suppress("DEPRECATION") // the replacement needs Android 14

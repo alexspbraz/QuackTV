@@ -143,14 +143,15 @@ Limits of this player:
 
 - The license server and the stream must use https, and the stream's server must allow web players (CORS). Some providers do not.
 - It has software-level protection only, so a provider may refuse it or send a lower picture quality.
-- It has no audio or subtitle track menu, picture shapes, speed control or resume.
+- It has no audio or subtitle track menu, picture shapes or speed control, and it does not reconnect. Films do resume.
 - It has been tried with public Widevine test streams, not with a commercial provider; PlayReady has not been tried.
 
 ## Limits
 
+- Only one QuackTV runs for each data folder. Opening a file or address while it runs sends it to the open window.
 - QuackTV comes with no channels or content. Use playlists and streams you have the right to watch.
 - Without a license entered for the playlist, DRM-protected channels don't play. They show a lock.
-- A live stream that was playing and then fails or goes silent for 15 seconds is reconnected up to five times. If it keeps dropping within two minutes, QuackTV gives up after those five. A stream that never opens is retried once and then reported as unreachable. A live channel whose picture freezes while the sound goes on is reloaded.
+- A live stream that was playing and then fails or goes silent for 15 seconds (plus the network buffer you chose) is reconnected up to five times. If it keeps dropping within two minutes, QuackTV gives up after those five. A stream that never opens is retried once and then reported as unreachable. A film whose connection breaks goes on from the same place. A live channel whose picture freezes while the sound goes on is reloaded.
 - Seeking and speed control work for films, episodes and local files, not live channels.
 - The reload after a frozen picture has been tried with test streams on Windows 11, not with a real provider. QuackTV cannot detect a freeze that happens after the playback engine has drawn the picture.
 - In the author's tests, memory during 1080p playback was about 310 to 330 MB.
@@ -165,7 +166,7 @@ A stream from an `https` address whose security certificate is not valid is refu
 
 Logs are kept for a week. Every address in them is shortened to the server name and file type.
 
-Playlists are treated as untrusted. A playlist from the web can only point at network streams, no playlist can point at a network share, and the only request headers taken from a playlist are User-Agent, Referer, Origin and Cookie.
+Playlists are treated as untrusted. A playlist from the web can only point at network streams, and no playlist can point at a network share. Local files that lead to a network share, such as a saved stream list or a cue sheet, are refused too; a video on a share plays if you open it yourself. The only request headers taken from a playlist are User-Agent, Referer, Origin and Cookie.
 
 More: [configuration](docs/CONFIGURATION.md), [troubleshooting](docs/TROUBLESHOOTING.md), [third-party notices](THIRD-PARTY-NOTICES.md).
 

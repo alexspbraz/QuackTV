@@ -34,6 +34,21 @@ public partial class App : Application
         {
             var data = AppPaths.DataDirectory();
             Directory.CreateDirectory(data);
+            // The player takes web addresses and full paths; "video.mp4" typed beside the file means this one.
+            var open = e.Args.FirstOrDefault() is { } first && File.Exists(first) ? Path.GetFullPath(first) : e.Args.FirstOrDefault();
+            // Before the log and the library: a second copy must not touch the folder.
+            if ((_instance = SingleInstance.TryClaim(data)) is null)
+            {
+                if (SingleInstance.Send(data, open ?? "")) { Shutdown(); return; }
+                Thread.Sleep(2000); // the first may have been closing
+                if ((_instance = SingleInstance.TryClaim(data)) is null)
+                {
+                    ApplyLanguage(AppSettings.Load(Path.Combine(data, "settings.json")).Language);
+                    MessageBox.Show(L.T("QuackTV is already running."), "QuackTV");
+                    Shutdown();
+                    return;
+                }
+            }
             var logs = Path.Combine(data, "logs");
             Log.Target = new FileLog(logs);
             Log.Info($"QuackTV {Version} starting, Windows {Environment.OSVersion.Version}, .NET {Environment.Version}");
@@ -41,6 +56,18 @@ public partial class App : Application
             var settings = AppSettings.Load(Path.Combine(data, "settings.json"));
             ApplyLanguage(settings.Language);
             ApplyTheme(settings.Theme, settings.Accent);
+            SystemParameters.StaticPropertyChanged += (_, args) =>
+            {
+                // Later: WPF swaps the Fluent dictionary on the same notification.
+                if (args.PropertyName == nameof(SystemParameters.HighContrast))
+                    Dispatcher.BeginInvoke(() => ApplyTheme(_look.Theme, _look.Accent));
+            };
+            // Another contrast theme leaves HighContrast on; only the colours change.
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, args) =>
+            {
+                if (args.Category == Microsoft.Win32.UserPreferenceCategory.Color && SystemParameters.HighContrast)
+                    Dispatcher.BeginInvoke(() => ApplyTheme(_look.Theme, _look.Accent));
+            };
             var library = new Library(Path.Combine(data, "quacktv.db"))
             {
                 SortByName = settings.SortByName,
@@ -54,10 +81,10 @@ public partial class App : Application
             Logo.Cache = settings.ShowLogos ? logos : null;
             UiPlatform.Current = new WpfUiPlatform();
             MainWindow = new MainWindow(library, new PlaylistService(library, http, temp), new EpgService(library, http, temp),
-                settings, new AppPaths(data, logos),
-                // The player takes web addresses and full paths; "video.mp4" typed beside the file means this one.
-                e.Args.FirstOrDefault() is { } open && File.Exists(open) ? Path.GetFullPath(open) : e.Args.FirstOrDefault());
+                settings, new AppPaths(data, logos), open);
             MainWindow.Show();
+            var window = (MainWindow)MainWindow;
+            _instance.Listen(argument => Dispatcher.BeginInvoke(() => window.Receive(argument)));
         }
         catch (Exception ex)
         {
@@ -66,6 +93,10 @@ public partial class App : Application
             Shutdown(1);
         }
     }
+
+    private SingleInstance? _instance;
+
+    public void StopListening() => _instance?.StopListening();
 
     public static string Version => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
 
@@ -92,18 +123,44 @@ public partial class App : Application
 
     private readonly List<object> _accented = [];
 
+    private (string Theme, string Accent) _look = ("Dark", "Gold");
+
+    // Fluent paints rows and controls with system colours in high contrast, so our text must too.
+    // Read each time: another contrast theme has other colours.
+    private static Dictionary<string, Color> HighContrastRows() => new()
+    {
+        ["ListBoxItemForeground"] = SystemColors.WindowTextColor,
+        ["ListBoxItemSelectedForegroundThemeBrush"] = SystemColors.HighlightTextColor,
+        ["ListBoxItemSelectedBackgroundThemeBrush"] = SystemColors.HighlightColor,
+        ["ListBoxItemSelectedBackgroundPointerOverThemeBrush"] = SystemColors.HighlightColor,
+        ["ListBoxItemUnselectedBackgroundPointerOverThemeBrush"] = Colors.Transparent,
+    };
+
     /// <summary>Light or dark and the accent colour; open windows follow at once.</summary>
     public void ApplyTheme(string theme, string accent)
     {
+        _look = (theme, accent);
         var light = IsLight(theme);
 #pragma warning disable WPF0001 // the Fluent theme is still marked experimental
         ThemeMode = light ? ThemeMode.Light : ThemeMode.Dark;
 #pragma warning restore WPF0001
         var colours = Resources.MergedDictionaries.SelectMany(Flatten).First(d => d.Source?.OriginalString is { } source &&
-            (source.EndsWith("Dark.xaml", StringComparison.OrdinalIgnoreCase) || source.EndsWith("Light.xaml", StringComparison.OrdinalIgnoreCase)) &&
+            (source.EndsWith("Dark.xaml", StringComparison.OrdinalIgnoreCase) || source.EndsWith("Light.xaml", StringComparison.OrdinalIgnoreCase) ||
+             source.EndsWith("HighContrast.xaml", StringComparison.OrdinalIgnoreCase)) &&
             !source.Contains("Fluent", StringComparison.OrdinalIgnoreCase));
-        colours.Source = new Uri($"pack://application:,,,/QuackTV;component/Themes/{(light ? "Light" : "Dark")}.xaml");
-        ApplyAccent(accent, light);
+        var contrast = SystemParameters.HighContrast;
+        colours.Source = new Uri($"pack://application:,,,/QuackTV;component/Themes/{(contrast ? "HighContrast" : light ? "Light" : "Dark")}.xaml");
+        // The other theme may colour different controls.
+        foreach (var key in _accented) Resources.Remove(key);
+        _accented.Clear();
+        Resources.Remove("AccentBrush");
+        if (contrast)
+            foreach (var (key, color) in HighContrastRows())
+            {
+                Resources[key] = new SolidColorBrush(color);
+                _accented.Add(key);
+            }
+        else ApplyAccent(accent, light);
         foreach (Window window in Windows) Redraw(window);
 
         static IEnumerable<ResourceDictionary> Flatten(ResourceDictionary d) => d.MergedDictionaries.SelectMany(Flatten).Prepend(d);
@@ -115,9 +172,6 @@ public partial class App : Application
     {
         var shades = AppSettings.Accents.GetValueOrDefault(name, AppSettings.Accents["Gold"]);
         var accent = (Color)ColorConverter.ConvertFromString(light ? shades.Light : shades.Dark);
-        // The other theme may colour different controls.
-        foreach (var key in _accented) Resources.Remove(key);
-        _accented.Clear();
         Resources["AccentBrush"] = new SolidColorBrush(accent);
         var windows = new[] { SystemColors.AccentColor, SystemColors.AccentColorLight1, SystemColors.AccentColorLight2, SystemColors.AccentColorLight3,
             SystemColors.AccentColorDark1, SystemColors.AccentColorDark2, SystemColors.AccentColorDark3 }.Select(c => (c.R, c.G, c.B)).ToHashSet();

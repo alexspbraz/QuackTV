@@ -12,6 +12,7 @@ public partial class ReminderDialog : Window
     public ReminderDialog(string message, Action watch)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         _watch = watch;
         Message.Text = message;
         // Logical focus: it takes the keyboard when the window is activated, without taking it from another one now.

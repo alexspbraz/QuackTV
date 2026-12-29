@@ -18,6 +18,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.paging.LoadState
+import app.quacktv.data.Filter
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -111,6 +118,20 @@ fun GuideGrid(
 ) {
     val channels = vm.channels.collectAsLazyPagingItems()
     val minute by vm.minute.collectAsStateWithLifecycle()
+    // Larger text from the device needs more room. The TV's own enlargement is already in the sizes given.
+    val scale = (LocalDensity.current.fontScale / LocalTextScale.current).coerceAtLeast(1f)
+    val rowSize = rowHeight * scale
+    val nameWidth = (channelWidth * scale).coerceAtMost(maxOf(channelWidth, (LocalConfiguration.current.screenWidthDp * 0.4f).dp))
+    val empty = channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading
+    // Set when "show all" was chosen: its line goes away and the grid takes the focus.
+    var refill by remember { mutableStateOf(false) }
+    LaunchedEffect(empty) {
+        if (!empty && refill) {
+            withFrameNanos {}
+            runCatching { focus.requestFocus() }
+            refill = false
+        }
+    }
     val list = rememberLazyListState()
     var row by rememberSaveable { mutableIntStateOf(0) }
     var time by clock::time
@@ -137,7 +158,9 @@ fun GuideGrid(
 
     // Another category may be shorter than the row the cursor was on.
     LaunchedEffect(channels.itemCount) { if (channels.itemCount in 1..row) row = channels.itemCount - 1 }
-    LaunchedEffect(row) {
+    LaunchedEffect(row, channels.itemCount > 0) {
+        // Coming back to the guide, the rows are not laid out yet.
+        if (list.layoutInfo.visibleItemsInfo.isEmpty()) withFrameNanos {}
         val visible = list.layoutInfo.visibleItemsInfo
         val first = visible.firstOrNull()?.index ?: 0
         val full = (visible.size - 1).coerceAtLeast(1)
@@ -151,6 +174,8 @@ fun GuideGrid(
             .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { event ->
+                // The "show all" line has the focus then, and the remote must be able to leave it.
+                if (empty) return@onKeyEvent false
                 val code = event.key.nativeKeyCode
                 val down = event.type == KeyEventType.KeyDown
                 val ok = code == Keys.KEYCODE_DPAD_CENTER || code == Keys.KEYCODE_ENTER
@@ -184,12 +209,20 @@ fun GuideGrid(
                     else -> false
                 }
             }
-            .focusable(),
+            // With no rows there is nothing to point at, and the line below must get the focus.
+            .focusable(!empty),
     ) {
+        // Where the remote's cursor is, for a screen reader: moving it changes only colours.
+        if (focused) current()?.let { channel ->
+            val at = airingAtCursor()?.second
+            val said = if (at == null) "${channel.name}, ${timeText(time)}, ${tr("No guide")}"
+            else "${channel.name}, ${timeText(at.start)} – ${timeText(at.stop)}, ${at.title}"
+            Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = said })
+        }
         // Time header
-        Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(32.dp * scale), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                dayText(start), Modifier.width(channelWidth).padding(start = 8.dp), color = MaterialTheme.colorScheme.primary,
+                dayText(start), Modifier.width(nameWidth).padding(start = 8.dp), color = MaterialTheme.colorScheme.primary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
             )
             val steps = (spanSeconds / HALF_HOUR).toInt()
@@ -203,7 +236,7 @@ fun GuideGrid(
                 }
             }
         }
-        if (channels.itemCount == 0) Text(tr("No channels"), Modifier.padding(16.dp))
+        if (empty) Line(tr("Nothing here: show all channels")) { refill = true; vm.show(Filter.ALL) }
         var drag by remember { mutableFloatStateOf(0f) }
         val stepPixels = with(LocalDensity.current) { 80.dp.toPx() }
         LazyColumn(
@@ -229,9 +262,9 @@ fun GuideGrid(
                         loaded[channel.id] = value
                     }
                 }
-                Row(Modifier.fillMaxWidth().height(rowHeight).padding(vertical = 1.dp)) {
+                Row(Modifier.fillMaxWidth().height(rowSize).padding(vertical = 1.dp)) {
                     Box(
-                        Modifier.width(channelWidth).fillMaxHeight()
+                        Modifier.width(nameWidth).fillMaxHeight()
                             .background(if (focused && index == row) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                             .clickable(enabled = channel != null) { channel?.let { onPlay(it.id) } }
                             .padding(horizontal = 8.dp),
@@ -250,6 +283,8 @@ fun GuideGrid(
                             val from = maxOf(a.start, start)
                             val live = minute >= a.start && minute < a.stop
                             val width = (perSecond * (minOf(a.stop, start + spanSeconds) - from).toFloat() - 2.dp).coerceAtLeast(1.dp)
+                            val said = "${a.title}, ${timeText(a.start)} – ${timeText(a.stop)}, ${channel?.name.orEmpty()}" +
+                                if (live) ", " + tr("On now") else ""
                             Box(
                                 Modifier.offset(x = perSecond * (from - start).toFloat())
                                     .width(width)
@@ -264,7 +299,9 @@ fun GuideGrid(
                                     )
                                     .clickable { if (channel != null) details = channel to a }
                                     // A sliver too narrow for its title still has a name for a screen reader.
-                                    .semantics { contentDescription = a.title }
+                                    .semantics { contentDescription = said }
+                                    // Besides the tint, which alone is faint: what is on now has an outline.
+                                    .border(if (live && !on) 1.dp else 0.dp, if (live && !on) MaterialTheme.colorScheme.onSurfaceVariant else Color.Transparent, RoundedCornerShape(4.dp))
                                     .padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart,
                             ) {

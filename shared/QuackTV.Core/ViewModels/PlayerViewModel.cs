@@ -16,7 +16,7 @@ public enum Aspect { Auto, Wide16By9, Standard4By3, Cinema21By9, Stretch, Fill }
 /// <summary>State and commands shared by the windowed control bar and the fullscreen overlay.</summary>
 public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 {
-    // A live stream that shows nothing for this long is treated as dropped.
+    // A live stream that shows nothing for this long, on top of the buffer it has to fill, is treated as dropped.
     private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(15);
 
     private readonly Func<nint> _videoWindow;
@@ -45,12 +45,15 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     private readonly IUiTimer _info = UiPlatform.Current.Timer(TimeSpan.FromSeconds(1));
     private bool _loaded, _scrubbing;
     private int _ticks;
-    private double _resumed, _brokeAt;
+    private double _resumed; // where the next load starts: the saved place, or where it broke off
+    private double _protectedStart; // the same for the protected player, until it has gone there
+    private int _sameEnd; // how many times in a row the film has ended early at one place
 
     public PlayerViewModel(Func<nint> videoWindow, AppSettings settings, Action toggleFullscreen, Action toggleMiniPlayer)
     {
         (_videoWindow, _settings) = (videoWindow, settings);
         (_volume, _muted) = (Math.Clamp(settings.Volume, 0, 100), settings.Muted);
+        _stall.Interval = StallTime;
         PlayPause = new RelayCommand(() =>
         {
             if (_protectedActive) _protected!.SetPaused(!Paused);
@@ -71,7 +74,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _retry.Tick += () =>
         {
             _retry.Stop();
-            if (_last is { } last) Load(last.Url, last.Channel, _brokeAt);
+            if (_last is { } last) Load(last.Url, last.Channel, _resumed);
         };
         _gap.Tick += () =>
         {
@@ -90,6 +93,8 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    private TimeSpan StallTime => StallLimit + TimeSpan.FromSeconds(Math.Clamp(_settings.BufferSeconds, 0, 60));
 
     /// <summary>Set by the window: a channel list is added to the library instead of being played.</summary>
     public Action<string>? AddPlaylistFile { get; set; }
@@ -265,7 +270,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>Only for recordings: a live stream played faster runs out of data, and slower falls out of its window.</summary>
-    public bool CanChangeSpeed => _last is not { } last || !ReconnectPolicy.Applies(last.Url, failed: false, last.Channel?.Kind == ChannelKind.Vod);
+    public bool CanChangeSpeed => _last is not { } last || !ReconnectPolicy.Applies(last.Url, failed: false, last.Channel?.Kind);
 
     /// <summary>Playback speed; goes back to normal for the next channel.</summary>
     public double Speed
@@ -318,6 +323,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     {
         StopPlayback();
         _last = (channel.Url, channel);
+        _resumed = _protectedStart = ResumeAt?.Invoke(channel.ResumeAs ?? channel.Url) ?? 0; // live streams never have one
         _reconnect.Reset();
         Title = channel.Name;
         Log.Info($"play protected {channel.Name} {channel.Url}");
@@ -353,23 +359,32 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
                     Notify(nameof(Duration));
                 }
                 Notify(nameof(CanSeek));
-                if (!_scrubbing) ShowPosition(state.Position);
+                if (_protectedStart > 0 && CanSeek)
+                {
+                    Position = _protectedStart;
+                    _protectedStart = 0;
+                    Status = L.F("Resumed at {0}", Clock(_position));
+                }
+                else if (!_scrubbing) ShowPosition(state.Position);
                 break;
             case "buffering":
                 Status = L.T("Buffering…");
                 break;
             case "ended":
+                if (CanSeek) ShowPosition(_duration);
+                RememberPosition(); // at the end, so it is forgotten
                 EndProtected();
                 Active = false;
                 Decoder = "";
                 Status = L.T("Stream ended");
                 break;
             case "error":
+                RememberPosition();
                 EndProtected();
                 Active = false;
                 Decoder = "";
                 Log.Warn($"protected playback failed: {state.Code}");
-                Status = state.Code switch
+                Fail(state.Code switch
                 {
                     "license" => L.T("The license server refused or could not be reached."),
                     "unsupported" => L.T("This computer cannot play this kind of protection."),
@@ -377,7 +392,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
                     "runtime" => L.T("Install the Microsoft Edge WebView2 Runtime to play protected channels."),
                     "insecure" => L.T("Protected streams need an https address."),
                     _ => L.T("Protected playback failed."),
-                };
+                });
                 break;
         }
     }
@@ -399,10 +414,14 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _last = null;
         Title = channel.Name;
         Status = L.T("can't play (DRM-protected)");
+        NoticeText = L.T("This channel is encrypted. QuackTV can play it only with a license from your provider, entered in the playlist's options. Otherwise, watch it on the broadcaster's official website or app.");
+        CanRetry = false;
         NoticeTitle = L.F("{0} is protected (DRM)", channel.Name);
     }
 
-    private string _noticeTitle = "";
+    private string _noticeTitle = "", _noticeText = "";
+    private bool _canRetry;
+    private (string Reason, string Advice) _failure;
 
     /// <summary>Why there is no picture, shown in place of the video. Empty when there is nothing to explain.</summary>
     public string NoticeTitle
@@ -415,6 +434,26 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public bool HasNotice => _noticeTitle.Length > 0;
+
+    /// <summary>What to do about it; may be empty.</summary>
+    public string NoticeText { get => _noticeText; private set => Change(ref _noticeText, value); }
+
+    /// <summary>Whether the notice is about a failure, which <see cref="PlayPause"/> tries again.</summary>
+    public bool CanRetry { get => _canRetry; private set => Change(ref _canRetry, value); }
+
+    private void Fail(string reason, string advice = "")
+    {
+        _failure = (reason, advice);
+        ShowFailure();
+    }
+
+    /// <summary>Says in place of the picture why playback was given up. Called by the window when no other version plays either.</summary>
+    public void ShowFailure()
+    {
+        if (Active) return; // something is being tried again
+        (Status, NoticeText, CanRetry) = (_failure.Reason, _failure.Advice, true);
+        NoticeTitle = _failure.Reason;
+    }
 
     /// <summary>Shows a short message, such as the channel number being typed.</summary>
     public void Announce(string message) => Status = message;
@@ -431,12 +470,13 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _metServers = false;
         _switched = "";
         Session++;
+        if (_last?.Url != url) _sameEnd = 0;
         _last = (url, channel);
         Log.Info($"play {channel?.Name} {url}");
         Speed = 1;
         _player?.Set("speed", "1"); // a live channel cannot take over the speed of the film before it
         Title = channel?.Name ?? "";
-        var recording = !ReconnectPolicy.Applies(url, failed: false, channel?.Kind == ChannelKind.Vod);
+        var recording = !ReconnectPolicy.Applies(url, failed: false, channel?.Kind);
         _resumed = recording ? ResumeAt?.Invoke(channel?.ResumeAs ?? url) ?? 0 : 0;
         if (!Active) Load(url, channel, _resumed);
         else SwitchTo(url, channel);
@@ -463,6 +503,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         _gap.Stop();
         EndProtected();
         ForgetProgress();
+        _position = startAt; // until the engine reports one: a drop before that must not lose the place
         NoticeTitle = "";
         _badCertificate = false;
         StopWatching();
@@ -481,7 +522,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException)
         {
             Active = false;
-            Status = L.F("Playback engine unavailable: {0}", ex.Message);
+            Fail(L.F("Playback engine unavailable: {0}", ex.Message));
             Log.Error($"engine: {ex}");
         }
     }
@@ -515,6 +556,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             // Windows may only be missing the root certificate: let it fetch that, then try once more.
             _metServers = true;
             var session = Session;
+            NoticeTitle = "";
             Active = true;
             Status = L.T("Opening…");
             await Task.Run(() => Downloader.MeetServersAsync(last.Url, last.Channel?.UserAgent));
@@ -524,7 +566,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         }
         Active = false;
         Decoder = "";
-        Status = L.T("The server's security certificate was refused. Checking can be turned off in Settings.");
+        Fail(L.T("The server's security certificate was refused. Checking can be turned off in Settings."));
     }
 
     /// <summary>Set by the window: true while the picture cannot be seen, as when minimized.</summary>
@@ -552,6 +594,18 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         Dropped(L.T("the picture froze"), failed: true);
     }
 
+    // Well short of its length, by the same measure as Library.SaveResume: the connection was closed, which the engine
+    // reports as a normal end. A film that ends three times where it was just resumed has a wrong length: that is its real
+    // end. Not sooner, because the saved place goes with it.
+    private bool EndedEarly()
+    {
+        if (!CanSeek || UrlPolicy.IsLocal(_last!.Value.Url) || _position >= _duration - Math.Max(60, _duration * 0.05)) return false;
+        _sameEnd = _sameEnd > 0 && _resumed > 0 && Math.Abs(_position - _resumed) < 2 ? _sameEnd + 1 : 1;
+        if (_sameEnd < 3) return true;
+        _sameEnd = 0;
+        return false;
+    }
+
     // The stream ended or broke: try again, or say why not.
     private void Dropped(string? error, bool failed)
     {
@@ -564,7 +618,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             _player?.Command("stop");
             Active = false;
             Decoder = "";
-            Status = L.T("No audio device found. Connect speakers or headphones.");
+            Fail(L.T("No audio device found. Connect speakers or headphones."));
             return;
         }
         // Trying again cannot mend a certificate, and "can't reach" would hide the way out.
@@ -574,11 +628,12 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
         Log.Warn($"stream dropped: {error ?? "ended"}");
-        // A broken-off film continues where it broke; a finished one is forgotten.
-        _brokeAt = CanSeek && failed ? _position : 0;
+        if (error is null && EndedEarly()) failed = true;
+        // A broken-off film continues where it broke; a finished one is forgotten. One that did not open keeps its place.
+        if (CanSeek) _resumed = failed ? _position : 0;
         if (CanSeek && _last is { } done) SaveResume?.Invoke(done.Channel?.ResumeAs ?? done.Url, failed ? _position : _duration, _duration);
         ForgetProgress();
-        if (_settings.AutoReconnect && _last is { } last && ReconnectPolicy.Applies(last.Url, failed, last.Channel?.Kind == ChannelKind.Vod) && _reconnect.Next(DateTimeOffset.UtcNow) is { } delay)
+        if (_settings.AutoReconnect && _last is { } last && ReconnectPolicy.Applies(last.Url, failed, last.Channel?.Kind) && _reconnect.Next(DateTimeOffset.UtcNow) is { } delay)
         {
             _player?.Command("stop");
             Status = L.F("Reconnecting in {0} s (attempt {1} of {2})", (int)delay.TotalSeconds, _reconnect.Attempt, _reconnect.Limit);
@@ -596,15 +651,23 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             : error == L.T("the picture froze") || error == L.T("the stream stopped responding") ? L.F("Can't play this stream: {0}", error)
             : L.T("Can't play this stream.");
         Decoder = "";
+        Unreachable = error is null || error == "loading failed" || error == L.T("the stream stopped responding");
         // A recording that simply finished has not failed.
-        if (_settings.SwitchVersions && _last is { Channel: { Kind: ChannelKind.Live } channel } gone
-            && (failed || ReconnectPolicy.Applies(gone.Url, failed: false))) LiveChannelFailed?.Invoke(channel);
+        if (_last is not { } gone || !failed && !ReconnectPolicy.Applies(gone.Url, failed: false, gone.Channel?.Kind)) return;
+        _failure = (Status, Unreachable && ReconnectPolicy.Applies(gone.Url, failed: true)
+            ? L.T("The provider may be down, or the address may have changed. Try again, or choose something else.")
+            : L.T("Try again, or choose something else. If it never plays, try turning off hardware decoding in Settings."));
+        if (_settings.SwitchVersions && LiveChannelFailed is { } other && gone.Channel is { Kind: ChannelKind.Live } channel) other(channel);
+        else ShowFailure();
     }
 
     /// <summary>Changes with every start and stop, so that late work can tell it is no longer wanted.</summary>
     public int Session { get; private set; }
 
-    /// <summary>Set by the window: a live channel was given up on.</summary>
+    /// <summary>Whether what was given up on last could not be fetched, rather than not be played.</summary>
+    public bool Unreachable { get; private set; }
+
+    /// <summary>Set by the window: a live channel was given up on. It calls <see cref="ShowFailure"/> if nothing else can be played.</summary>
     public Action<ChannelEntry>? LiveChannelFailed { get; set; }
 
     private string _switched = "";
@@ -740,6 +803,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         player.PropertyChanged += (name, value) => OnUi(() => OnPlayerProperty(name, value));
         player.FileLoaded += () => OnUi(() =>
         {
+            if (!Active || _gap.IsEnabled) return; // a late word from a stream already left
             Status = _resumed > 0 ? L.F("Resumed at {0}", Clock(_resumed)) : _switched.Length > 0 ? _switched : L.T("Playing");
             _reconnect.Playing(DateTimeOffset.UtcNow);
             _loaded = true;
@@ -771,6 +835,7 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
 
     private void ApplyBuffer()
     {
+        _stall.Interval = StallTime;
         var seconds = Math.Clamp(_settings.BufferSeconds, 0, 60);
         _player?.Set("cache-pause-initial", seconds > 0 ? "yes" : "no");
         _player?.Set("cache-pause-wait", Text(seconds > 0 ? seconds : 1));
@@ -785,14 +850,14 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
             case "pause":
                 Paused = value == "yes";
                 if (Paused) _stall.Stop();
+                else if (_player?.Get("core-idle") == "yes") WatchStall(); // idle since before: no event will say so again
                 if (Paused && Status == L.T("Playing")) Status = L.T("Paused");
                 else if (!Paused && Status == L.T("Paused")) Status = L.T("Playing");
                 break;
             // Idle although it should be playing: buffering, or a stream that has silently stopped.
             case "core-idle":
                 _stall.Stop();
-                if (value == "yes" && Active && !Paused && !_retry.IsEnabled && _last is { } last && ReconnectPolicy.Applies(last.Url, true))
-                    _stall.Start();
+                if (value == "yes") WatchStall();
                 break;
             case "paused-for-cache":
                 if (value == "yes") Status = L.T("Buffering…");
@@ -808,6 +873,11 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
                 _trackJson = value;
                 break;
         }
+    }
+
+    private void WatchStall()
+    {
+        if (Active && !Paused && !_retry.IsEnabled && _last is { } last && ReconnectPolicy.Applies(last.Url, true)) _stall.Start();
     }
 
     // The status shows "Buffering…" with or without a percentage.

@@ -39,6 +39,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -121,7 +126,7 @@ private fun TvScreens(vm: AppViewModel, startOnLive: Boolean, onVideoVisible: (B
 
     fun watch(id: Long, from: ChannelQuery = vm.query.value) {
         vm.play(id, from)
-        returnTo = if (screen == Screen.VOD) Screen.VOD else Screen.HOME
+        returnTo = if (screen == Screen.VOD || screen == Screen.GUIDE) screen else Screen.HOME
         screen = Screen.LIVE
     }
     val addressPlayed by vm.addressPlayed.collectAsStateWithLifecycle()
@@ -153,8 +158,12 @@ private fun TvScreens(vm: AppViewModel, startOnLive: Boolean, onVideoVisible: (B
     ImportDialogs(vm)
 
     // All three are the full-screen player; they differ in which list lies over it.
+    // The guide keeps its day, time and row while a channel chosen from it plays.
+    val saved = rememberSaveableStateHolder()
+    var backToGuide by rememberSaveable { mutableStateOf(false) }
     if (player) {
         TvLive(vm, grid = { screen = Screen.VOD }) {
+            backToGuide = returnTo == Screen.GUIDE
             screen = returnTo
             returnTo = Screen.HOME
         }
@@ -185,7 +194,7 @@ private fun TvScreens(vm: AppViewModel, startOnLive: Boolean, onVideoVisible: (B
     // The poster screen takes the focus itself.
     LaunchedEffect(screen) {
         withFrameNanos {}
-        if (screen != Screen.VOD) runCatching { menu.getValue(screen).requestFocus() }
+        if (screen != Screen.VOD && !(screen == Screen.GUIDE && backToGuide)) runCatching { menu.getValue(screen).requestFocus() }
     }
     val margin = if (settings.overscan) PaddingValues(horizontal = 40.dp, vertical = 24.dp) else PaddingValues(8.dp)
 
@@ -206,6 +215,9 @@ private fun TvScreens(vm: AppViewModel, startOnLive: Boolean, onVideoVisible: (B
                         Screen.RADIO -> vm.section(Kind.RADIO)
                         else -> {}
                     }
+                    backToGuide = false
+                    // Opened from the menu, the guide starts at now.
+                    if (item == Screen.GUIDE && screen != item) saved.removeState("guide")
                     screen = item
                 }, modifier = Modifier.fillMaxWidth().focusRequester(menu.getValue(item)).testTag("menu-${item.name}")) {
                     MarkedText(item == screen, tr(item.label), Modifier.padding(horizontal = 8.dp, vertical = 12.dp), "   ")
@@ -224,7 +236,7 @@ private fun TvScreens(vm: AppViewModel, startOnLive: Boolean, onVideoVisible: (B
                     returnTo = Screen.HOME
                     screen = if (kind == Kind.VOD && settings.posterGrid) Screen.VOD else Screen.LIVE
                 }
-                Screen.GUIDE -> TvGuide(vm) { watch(it) }
+                Screen.GUIDE -> saved.SaveableStateProvider("guide") { TvGuide(vm, restore = backToGuide) { watch(it) } }
                 Screen.PLAYLISTS -> PlaylistsPane(vm, Modifier.fillMaxSize())
                 Screen.SETTINGS -> {
                     val items = settingItems(vm)
@@ -294,7 +306,7 @@ private fun TvHome(vm: AppViewModel, watch: (Long) -> Unit, browse: (Filter, Str
         item {
             Column {
                 status?.let { Text(it, Modifier.announced()) }
-                if (playlists.isEmpty()) FirstRun(vm)
+                if (playlists.isEmpty()) FirstRun(vm, remote = true)
                 Shelf(tr("Continue watching"), listOfNotNull(last)) { Card(vm, it.name, tr("Resume"), it.logo) { watch(it.id) } }
                 Shelf(tr("Recently watched"), recent) { Card(vm, it.name, it.grp, it.logo) { watch(it.id) } }
                 Shelf(tr("Favourites"), favourites) { Card(vm, it.name, it.grp, it.logo) { watch(it.id) } }
@@ -316,9 +328,10 @@ private fun TvHome(vm: AppViewModel, watch: (Long) -> Unit, browse: (Filter, Str
 }
 
 @Composable
-private fun TvGuide(vm: AppViewModel, watch: (Long) -> Unit) {
+private fun TvGuide(vm: AppViewModel, restore: Boolean, watch: (Long) -> Unit) {
     var search by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (restore) { withFrameNanos {}; runCatching { focus.requestFocus() } } }
     val browse by vm.browse.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf(false) }
@@ -393,6 +406,7 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
     var digits by remember { mutableStateOf("") }
     var touched by remember { mutableIntStateOf(0) }
     val root = remember { FocusRequester() }
+    val settings by vm.settings.collectAsStateWithLifecycle()
 
     // Nothing to show yet: open the list.
     LaunchedEffect(Unit) {
@@ -405,7 +419,8 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
             runCatching { root.requestFocus() }
         }
     }
-    LaunchedEffect(state.channel?.id) {
+    // By playlist and key, so that a refresh does not bring the banner up again.
+    LaunchedEffect(state.channel?.playlistId, state.channel?.key, state.channel?.url) {
         if (state.channel != null && overlay != Overlay.CHANNELS) overlay = Overlay.BANNER
         touched++
     }
@@ -431,7 +446,7 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
     }
 
     BackHandler { if (overlay == Overlay.NONE) exit() else overlay = Overlay.NONE }
-    if (overlay == Overlay.OPTIONS) PlaybackDialog(vm) { overlay = Overlay.NONE }
+    if (overlay == Overlay.OPTIONS) OverVideo { PlaybackDialog(vm) { overlay = Overlay.NONE } }
 
     Box(
         Modifier.fillMaxSize()
@@ -443,7 +458,8 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                 touched++
                 when (action) {
-                    RemoteAction.ShowBanner -> overlay = if (overlay == Overlay.BANNER) Overlay.CHANNELS else Overlay.BANNER
+                    // With nothing playing there is no banner to show: go to the list.
+                    RemoteAction.ShowBanner -> overlay = if (overlay == Overlay.BANNER || state.channel == null) Overlay.CHANNELS else Overlay.BANNER
                     RemoteAction.ChannelList -> overlay = Overlay.CHANNELS
                     RemoteAction.QuickSettings -> overlay = Overlay.OPTIONS
                     RemoteAction.NextChannel -> vm.zap(1)
@@ -459,7 +475,7 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
             .focusRequester(root)
             .focusable(),
     ) {
-        Video(vm, Modifier.fillMaxSize(), hint = overlay != Overlay.CHANNELS)
+        Video(vm, Modifier.fillMaxSize(), hint = overlay != Overlay.CHANNELS, messages = false)
         if (digits.isNotEmpty()) OverVideo {
             Text(
                 digits, Modifier.align(Alignment.TopEnd).padding(40.dp).background(Color.Black.copy(alpha = 0.8f)).padding(20.dp),
@@ -471,8 +487,14 @@ private fun TvLive(vm: AppViewModel, grid: () -> Unit, exit: () -> Unit) {
             with(boxScope) {
                 if (overlay == Overlay.BANNER) Banner(vm, Modifier.align(Alignment.BottomCenter))
                 if (overlay == Overlay.CHANNELS) ChannelOverlay(vm, grid) { overlay = Overlay.BANNER }
-                status?.let {
-                    Text(it, Modifier.align(Alignment.TopEnd).padding(40.dp).widthIn(max = 380.dp).background(Color.Black.copy(alpha = 0.8f)).padding(12.dp).announced(), color = Color.White)
+                // Over every overlay, and beside the channel list when that is open.
+                val beside = if (overlay != Overlay.CHANNELS) 0.dp else listWidth(settings.overscan)
+                Column(
+                    Modifier.align(Alignment.TopCenter).padding(start = beside, top = 40.dp).widthIn(max = 560.dp).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    state.notice?.let { OverPicture(it) }
+                    status?.let { OverPicture(it) }
                 }
             }
         }
@@ -493,13 +515,18 @@ private fun Banner(vm: AppViewModel, modifier: Modifier) {
     Row(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 48.dp, vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Logo(row?.logo, channel.name, settings.showLogos, 72.dp)
         Column(Modifier.padding(start = 20.dp).weight(1f)) {
-            Text(if (channel.playlistId == 0L) channel.name else "${channel.number}  ${channel.name}", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (channel.playlistId == 0L) channel.name else "${channel.number}  ${channel.name}", color = Color.White,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall,
+            )
             val now = airings.firstOrNull()?.takeIf { it.start <= minute }
             if (now != null) {
-                Text("${timeText(now.start)} – ${timeText(now.stop)}  ${now.title}", color = Color.White, maxLines = 1)
+                Text("${timeText(now.start)} – ${timeText(now.stop)}  ${now.title}", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ProgressLine(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(4.dp)) { progress(now, minute) }
             }
-            airings.firstOrNull { it.start > minute }?.let { Text(tr("Next %s", "${timeText(it.start)}  ${it.title}"), color = Color.LightGray, maxLines = 1) }
+            airings.firstOrNull { it.start > minute }?.let {
+                Text(tr("Next %s", "${timeText(it.start)}  ${it.title}"), color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             SeekBar(vm, Modifier.padding(vertical = 8.dp), touch = false, color = Color.White)
         }
         Text(
@@ -508,6 +535,8 @@ private fun Banner(vm: AppViewModel, modifier: Modifier) {
         )
     }
 }
+
+private fun listWidth(overscan: Boolean) = if (overscan) 484.dp else 460.dp
 
 /** The channel list over the left of the picture, with the category chooser above it. */
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
@@ -521,6 +550,9 @@ private fun ChannelOverlay(vm: AppViewModel, grid: () -> Unit, chosen: () -> Uni
     val current = remember { FocusRequester() }
     var menu by remember { mutableStateOf<ChannelRow?>(null) }
     var placed by remember { mutableStateOf(false) }
+    // The row with the focus, to page from.
+    var at by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     menu?.let { ChannelMenu(vm, it, onSearch = { searching = true }, onCategory = { choosing = true }) { menu = null } }
@@ -558,8 +590,26 @@ private fun ChannelOverlay(vm: AppViewModel, grid: () -> Unit, chosen: () -> Uni
     // Clear of the edges a television may cut off; the panel grows by as much, so the names lose no room.
     val edge = if (settings.overscan) PaddingValues(start = 40.dp, top = 24.dp, end = 16.dp, bottom = 24.dp) else PaddingValues(16.dp)
     Column(
-        Modifier.fillMaxHeight().width(if (settings.overscan) 484.dp else 460.dp).background(Color.Black.copy(alpha = 0.88f)).padding(edge).testTag("tv-channels")
+        Modifier.fillMaxHeight().width(listWidth(settings.overscan)).background(Color.Black.copy(alpha = 0.88f)).padding(edge).testTag("tv-channels")
             .onPreviewKeyEvent { event ->
+                val page = when (event.key.nativeKeyCode) {
+                    android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> -8
+                    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> 8
+                    else -> 0
+                }
+                if (page != 0 && !films && channels.itemCount > 0) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        val to = (at + page).coerceIn(0, channels.itemCount - 1)
+                        at = to
+                        target = to
+                        scope.launch {
+                            list.scrollToItem((to - 3).coerceAtLeast(0))
+                            withFrameNanos {}
+                            runCatching { current.requestFocus() }
+                        }
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 val step = when (event.key.nativeKeyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
                     android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
@@ -595,12 +645,13 @@ private fun ChannelOverlay(vm: AppViewModel, grid: () -> Unit, chosen: () -> Uni
             LaunchedEffect(Unit) { withFrameNanos {}; runCatching { empty.requestFocus() } }
             Line(tr("Nothing here"), Modifier.focusRequester(empty)) { vm.show(Filter.ALL) }
         }
+        val rowSize = 56.dp * (LocalDensity.current.fontScale / LocalTextScale.current).coerceAtLeast(1f)
         if (!films) LazyColumn(Modifier.weight(1f).fillMaxWidth().focusRestorer(), state = list) {
             items(channels.itemCount) { index ->
                 val row = channels[index]
                 ChannelLine(
-                    vm, row, if (index == target) Modifier.focusRequester(current) else Modifier,
-                    onLongClick = { menu = row },
+                    vm, row, (if (index == target) Modifier.focusRequester(current) else Modifier).onFocusChanged { if (it.hasFocus) at = index },
+                    onLongClick = { menu = row }, height = rowSize,
                 ) {
                     row?.let { vm.play(it.id) }
                     chosen()

@@ -8,6 +8,8 @@ public sealed record ImportResult(int Channels, int Rejected)
 {
     /// <summary>Xtream shows whose episodes could not be fetched again; the stored ones stay.</summary>
     public IReadOnlyList<string> FailedShows { get; init; } = [];
+    /// <summary>"Films" or "Series", translated, when an Xtream server did not give that list; what is stored stays.</summary>
+    public IReadOnlyList<string> FailedLists { get; init; } = [];
 }
 
 /// <summary>Fetches a playlist and stores its channels. Error messages never contain the address.</summary>
@@ -76,16 +78,28 @@ public sealed class PlaylistService(Library library, HttpClient http, string tem
             }
             var liveGroups = await Fetch("get_live_categories").ConfigureAwait(false);
             var live = await Fetch("get_live_streams").ConfigureAwait(false);
-            var filmGroups = await Fetch("get_vod_categories").ConfigureAwait(false);
-            var films = await Fetch("get_vod_streams").ConfigureAwait(false);
-            var showGroups = await Fetch("get_series_categories").ConfigureAwait(false);
-            var shows = await Fetch("get_series").ConfigureAwait(false);
+            // Live TV is not held back by a film or series list the server does not give.
+            var failedLists = new List<string>();
+            async Task<(string Groups, string Items)?> Optional(string groups, string items, string name)
+            {
+                try { return (await Fetch(groups).ConfigureAwait(false), await Fetch(items).ConfigureAwait(false)); }
+                catch (IOException)
+                {
+                    failedLists.Add(name);
+                    return null;
+                }
+            }
+            var films = await Optional("get_vod_categories", "get_vod_streams", L.T("Films")).ConfigureAwait(false);
+            var shows = await Optional("get_series_categories", "get_series", L.T("Series")).ConfigureAwait(false);
+            // Stored ones are only worth keeping while their addresses hold this login.
+            var sameLogin = failedLists.Count > 0 && new[] { "live", "movie", "series" }.Any(kind => library.HasAddressFrom(playlistId,
+                account.Live("")[..^".ts".Length].Replace("/live/", $"/{kind}/")));
 
             // Episodes the user cares about are fetched again now; the others when their show is opened.
-            var categories = XtreamReader.Categories(showGroups);
+            var categories = shows is null ? [] : XtreamReader.Categories(shows.Value.Groups);
             var inUse = library.ShowsInUse(playlistId).ToHashSet();
-            var wanted = inUse.Count == 0 ? []
-                : XtreamReader.Shows(account, categories, shows).Where(s => inUse.Contains(s.SeriesId!)).DistinctBy(s => s.SeriesId).ToList();
+            var wanted = inUse.Count == 0 || shows is null ? []
+                : XtreamReader.Shows(account, categories, shows.Value.Items).Where(s => inUse.Contains(s.SeriesId!)).DistinctBy(s => s.SeriesId).ToList();
             var episodes = new List<ChannelEntry>();
             var failed = new List<ChannelEntry>();
             foreach (var show in wanted)
@@ -94,6 +108,8 @@ public sealed class PlaylistService(Library library, HttpClient http, string tem
                 {
                     var file = await Fetch($"get_series_info&series_id={show.SeriesId}", MaxShowBytes).ConfigureAwait(false);
                     using var answer = File.OpenRead(file);
+                    // Nothing at all is a fault here: these episodes are in use, so the stored ones stay.
+                    if (answer.Length == 0) { failed.Add(show); continue; }
                     episodes.AddRange(XtreamReader.Episodes(account, show.SeriesId!, show.Name, show.Group ?? "", show.Logo, answer));
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
@@ -106,12 +122,13 @@ public sealed class PlaylistService(Library library, HttpClient http, string tem
             return await Task.Run(() =>
             {
                 var channels = XtreamReader.Live(account, XtreamReader.Categories(liveGroups), live)
-                    .Concat(XtreamReader.Films(account, XtreamReader.Categories(filmGroups), films))
-                    .Concat(XtreamReader.Shows(account, categories, shows))
+                    .Concat(films is null ? [] : XtreamReader.Films(account, XtreamReader.Categories(films.Value.Groups), films.Value.Items))
+                    .Concat(shows is null ? [] : XtreamReader.Shows(account, categories, shows.Value.Items))
                     .Concat(episodes);
-                var count = library.ReplaceChannels(playlistId, channels, () => account.Guide, cancel, failed.Select(s => s.SeriesId!).ToList());
+                var count = library.ReplaceChannels(playlistId, channels, () => account.Guide, cancel, failed.Select(s => s.SeriesId!).ToList(),
+                    keepFilms: sameLogin && films is null, keepSeries: sameLogin && shows is null);
                 library.Rematch(playlistId);
-                return new ImportResult(count, 0) { FailedShows = failed.Select(s => s.Name).ToList() };
+                return new ImportResult(count, 0) { FailedShows = failed.Select(s => s.Name).ToList(), FailedLists = failedLists };
             }, cancel).ConfigureAwait(false);
         }
         finally

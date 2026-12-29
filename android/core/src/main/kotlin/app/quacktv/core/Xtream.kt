@@ -5,6 +5,7 @@ import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import java.io.BufferedInputStream
 import java.io.IOException
+import java.io.FilterReader
 import java.io.InputStream
 import java.net.URI
 import java.net.URLDecoder
@@ -97,10 +98,23 @@ object XtreamReader {
     // Longer text would not fit when the row is read back from the database.
     private const val MAX_TEXT = 8 * 1024
 
+    // Json holds a whole text in memory before it can be cut to MAX_TEXT.
+    private const val MAX_ITEM = 16 * 1024 * 1024
+
+    /** Fails once one item of an answer is larger than any real one. */
+    private class Limited(answer: InputStream) : FilterReader(answer.reader()) {
+        private var read = 0
+        fun startItem() { read = 0 }
+        override fun read(buffer: CharArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also {
+            if (it > 0) read += it
+            if (read > MAX_ITEM) throw IOException("too large")
+        }
+    }
+
     /** Checks the answer to the login call. [now] in Unix seconds. */
     fun checkLogin(answer: InputStream, now: Long) {
         val info = try {
-            val reader = JsonReader(answer.reader())
+            val reader = JsonReader(Limited(answer))
             var found: Map<String, String> = emptyMap()
             reader.beginObject()
             while (reader.hasNext()) {
@@ -131,38 +145,35 @@ object XtreamReader {
 
     /**
      * The episodes in a get_series_info answer, in order. "episodes" is an object keyed by season, or a list of
-     * lists, or empty. One show is small, so a list is returned; it is still read as a stream.
+     * lists, or a plain list of episodes, or empty. One show is small, so a list is returned; it is still read as a stream.
      */
     fun episodes(account: XtreamAccount, showId: String, show: String, input: InputStream): List<ChannelEntry> {
         val found = ArrayList<ChannelEntry>()
+        fun episode(reader: JsonReader, key: Int) {
+            val item = fields(reader)
+            val id = item.id("id") ?: return
+            val season = item["season"]?.toIntOrNull() ?: key
+            val episode = item["episode_num"]?.toIntOrNull() ?: 0
+            found.add(
+                ChannelEntry(
+                    name = item["title"] ?: "%s S%02dE%02d".format(Locale.ROOT, show, season, episode),
+                    url = account.recording("series", id, item.id("container_extension") ?: "mp4"),
+                    kind = Kind.VOD, key = account.key("episode", id),
+                    series = show, season = season, episode = episode, showId = showId,
+                ),
+            )
+            if (found.size > MAX_EPISODES) throw PlaylistException(UNREADABLE)
+        }
         fun season(reader: JsonReader, key: Int) {
             if (reader.peek() != JsonToken.BEGIN_ARRAY) return reader.skipValue()
             reader.beginArray()
-            while (reader.hasNext()) {
-                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                    reader.skipValue()
-                    continue
-                }
-                val item = fields(reader)
-                val id = item.id("id") ?: continue
-                val season = item["season"]?.toIntOrNull() ?: key
-                val episode = item["episode_num"]?.toIntOrNull() ?: 0
-                found.add(
-                    ChannelEntry(
-                        name = item["title"] ?: "%s S%02dE%02d".format(Locale.ROOT, show, season, episode),
-                        url = account.recording("series", id, item.id("container_extension") ?: "mp4"),
-                        kind = Kind.VOD, key = account.key("episode", id),
-                        series = show, season = season, episode = episode, showId = showId,
-                    ),
-                )
-                if (found.size > MAX_EPISODES) throw PlaylistException(UNREADABLE)
-            }
+            while (reader.hasNext()) if (reader.peek() == JsonToken.BEGIN_OBJECT) episode(reader, key) else reader.skipValue()
             reader.endArray()
         }
         val stream = input.buffered()
         if (blank(stream)) return found
         try {
-            val reader = JsonReader(stream.reader())
+            val reader = JsonReader(Limited(stream))
             if (reader.peek() != JsonToken.BEGIN_OBJECT) return found
             reader.beginObject()
             while (reader.hasNext()) {
@@ -175,7 +186,7 @@ object XtreamReader {
                 } else if (reader.peek() == JsonToken.BEGIN_ARRAY) {
                     reader.beginArray()
                     var key = 0
-                    while (reader.hasNext()) season(reader, ++key)
+                    while (reader.hasNext()) if (reader.peek() == JsonToken.BEGIN_OBJECT) episode(reader, 0) else season(reader, ++key)
                     reader.endArray()
                 } else {
                     reader.skipValue()
@@ -219,11 +230,13 @@ object XtreamReader {
         val stream = input.buffered()
         if (blank(stream)) return@sequence
         try {
-            val reader = JsonReader(stream.reader())
+            val limited = Limited(stream)
+            val reader = JsonReader(limited)
             when (reader.peek()) {
                 JsonToken.BEGIN_ARRAY -> {
                     reader.beginArray()
                     while (reader.hasNext()) {
+                        limited.startItem()
                         if (reader.peek() == JsonToken.BEGIN_OBJECT) yield(fields(reader)) else reader.skipValue()
                     }
                     reader.endArray()

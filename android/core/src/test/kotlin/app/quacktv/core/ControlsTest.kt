@@ -41,12 +41,14 @@ class ControlsTest {
 
     @Test fun resumesOnlyPartWatchedFilms() {
         val hour = 3_600_000L
-        assertNull(resumeAt(5_000, hour))
+        assertNull(resumeAt(29_000, hour))
+        assertEquals(30_000L, resumeAt(30_000, hour))
         assertEquals(600_000L, resumeAt(600_000, hour))
         assertNull(resumeAt(hour - 60_000, hour)) // credits
         assertNull(resumeAt(600_000, 0)) // length unknown
-        assertEquals(60_000L, resumeAt(60_000, 120_000))
-        assertNull(resumeAt(95_000, 120_000))
+        assertEquals(59_000L, resumeAt(59_000, 120_000))
+        assertNull(resumeAt(61_000, 120_000))
+        assertNull(resumeAt(50_000, 119_000)) // a clip
     }
 
     @Test fun guideCursorStepsThroughProgrammes() {

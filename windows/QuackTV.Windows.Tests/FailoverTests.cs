@@ -110,8 +110,9 @@ public sealed class FailoverTests : IDisposable
         {
             var session = player.Session;
             if (await model.PlayOtherVersionAsync(failed, () => player.Session == session,
-                    () => { _output.WriteLine("status: refreshing"); }) is var (from, to))
+                    () => { _output.WriteLine("status: refreshing"); }, player.Unreachable) is var (from, to))
                 player.Switched(from, to);
+            else if (player.Session == session) player.ShowFailure();
         };
 
         await model.SaveAsync(null, "tv", $"{Root}/list.m3u", 0);

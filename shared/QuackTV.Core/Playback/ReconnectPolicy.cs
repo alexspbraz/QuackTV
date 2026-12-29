@@ -1,3 +1,5 @@
+using QuackTV.Core.Playlists;
+
 namespace QuackTV.Core.Playback;
 
 /// <summary>mpv does not reconnect a live stream by itself; this decides whether and when to load it again.</summary>
@@ -15,14 +17,15 @@ public sealed class ReconnectPolicy
     public int Attempt { get; private set; }
 
     /// <param name="failed">True for an error, false for a normal end of stream.</param>
-    /// <param name="vod">Known to be a recording, whatever its address looks like.</param>
-    public static bool Applies(string url, bool failed, bool vod = false)
+    /// <param name="kind">What the playlist says it is; the address decides only for the rest.</param>
+    public static bool Applies(string url, bool failed, ChannelKind? kind = null)
     {
         var sep = url.IndexOf("://", StringComparison.Ordinal);
         if (sep < 0 || url.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return false;
         // A live channel has no real end. A film does: do not start it over when it finishes.
         var path = url.Split('?', '#')[0];
-        return failed || !vod && !Recordings.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        return failed || kind == ChannelKind.Live
+            || kind != ChannelKind.Vod && !Recordings.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>For a channel the user picked.</summary>
@@ -33,7 +36,7 @@ public sealed class ReconnectPolicy
         _playingSince = null;
     }
 
-    public void Playing(DateTimeOffset now) => (Played, _playingSince) = (true, now);
+    public void Playing(DateTimeOffset now) => (Played, _playingSince) = (true, _playingSince ?? now);
 
     /// <returns>How long to wait before the next attempt, or null to give up.</returns>
     public TimeSpan? Next(DateTimeOffset now)

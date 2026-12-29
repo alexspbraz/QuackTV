@@ -40,6 +40,8 @@ public partial class MainWindow : Window
         (_settings, _paths) = (settings, paths);
         _player = new PlayerViewModel(() => Video.WindowHandle, _settings, ToggleFullscreen, ToggleMiniPlayer);
         RestoreWindow();
+        TextScale.Apply(LibraryView, GuideView, Bar, AddressRow, Notice);
+        (MinWidth, MinHeight) = TextScale.Minimum(MinWidth, MinHeight);
         Licensed.DataFolder = Path.Combine(paths.Data, "webview2");
         _player.Protected = Licensed;
         _player.PictureHidden = () => WindowState == WindowState.Minimized;
@@ -61,12 +63,11 @@ public partial class MainWindow : Window
         };
         _player.LiveChannelFailed = async channel =>
         {
-            var (session, error) = (_player.Session, _player.Status);
-            var refreshed = false;
+            var session = _player.Session;
             if (await model.PlayOtherVersionAsync(channel, () => _player.Session == session,
-                    () => { refreshed = true; _player.Announce(L.T("Refreshing the playlist…")); }) is var (failed, next))
+                    () => _player.Announce(L.T("Refreshing the playlist…")), _player.Unreachable) is var (failed, next))
                 _player.Switched(failed, next);
-            else if (refreshed && _player.Session == session) _player.Announce(error); // nothing left to retry
+            else if (_player.Session == session) _player.ShowFailure(); // nothing left to try
         };
         _player.AddPlaylistFile = path => _ = model.OpenPlaylistFileAsync(path);
         _player.ResumeAt = library.ResumeAt;
@@ -80,6 +81,7 @@ public partial class MainWindow : Window
             }, TaskScheduler.Default);
         PreviewKeyDown += OnKey;
         SizeChanged += FitLibrary;
+        SizeChanged += (_, _) => FitGuide();
         // Over the video, which cannot raise WPF events itself.
         PreviewMouseDoubleClick += (_, e) =>
         {
@@ -125,6 +127,15 @@ public partial class MainWindow : Window
         };
         dialog.Show();
         if (!active) ReminderDialog.Flash(this);
+    }
+
+    /// <summary>QuackTV was started again: come forward and open what that launch was given.</summary>
+    public void Receive(string argument)
+    {
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this); // maximised stays maximised
+        Activate();
+        if (_fullscreen) _overlay?.Activate();
+        if (argument.Length > 0) _player.OpenAddress(argument);
     }
 
     public void ShowSettings()
@@ -184,7 +195,8 @@ public partial class MainWindow : Window
         if (_fullscreen) ToggleFullscreen();
         _mini = !_mini;
         var visibility = _mini ? Visibility.Collapsed : Visibility.Visible;
-        AddressRow.Visibility = GuideView.Visibility = LibraryView.Visibility = Splitter.Visibility = visibility;
+        AddressRow.Visibility = LibraryView.Visibility = Splitter.Visibility = visibility;
+        FitGuide();
         Bar.Compact = _mini;
         if (_mini)
         {
@@ -194,8 +206,8 @@ public partial class MainWindow : Window
             _libraryWidth = LibraryColumn.Width;
             LibraryColumn.MinWidth = 0;
             LibraryColumn.Width = new GridLength(0);
-            (MinWidth, MinHeight) = (420, 280);
-            (Width, Height) = (480, 332);
+            (MinWidth, MinHeight) = TextScale.Minimum(420, 280);
+            (Width, Height) = TextScale.Minimum(480, 332);
             var screen = CurrentWorkArea();
             (Left, Top) = (screen.Right - Width - 16, screen.Bottom - Height - 16);
             Topmost = true;
@@ -204,12 +216,16 @@ public partial class MainWindow : Window
         {
             LibraryColumn.Width = _libraryWidth;
             LibraryColumn.MinWidth = 300;
-            (MinWidth, MinHeight) = (640, 450);
+            (MinWidth, MinHeight) = TextScale.Minimum(640, 450);
             (Left, Top, Width, Height) = (_beforeMini.Left, _beforeMini.Top, _beforeMini.Width, _beforeMini.Height);
             WindowState = _stateBeforeMini;
             Topmost = _settings.AlwaysOnTop;
         }
     }
+
+    // In a low window the guide would leave no picture. Capped, so a full 1280x800 screen keeps it at any text size.
+    private void FitGuide() =>
+        GuideView.Visibility = _mini || _fullscreen || ActualHeight > 0 && ActualHeight < Math.Min(560 * TextScale.Factor, 720) ? Visibility.Collapsed : Visibility.Visible;
 
     // A narrow window (half a screen) takes room from the list, so the video and its buttons stay inside.
     private void FitLibrary(object sender, SizeChangedEventArgs e)
@@ -291,8 +307,9 @@ public partial class MainWindow : Window
     {
         if (_mini) ToggleMiniPlayer();
         _fullscreen = !_fullscreen;
-        AddressRow.Visibility = Bar.Visibility = GuideView.Visibility = LibraryView.Visibility = Splitter.Visibility =
+        AddressRow.Visibility = Bar.Visibility = LibraryView.Visibility = Splitter.Visibility =
             _fullscreen ? Visibility.Collapsed : Visibility.Visible;
+        FitGuide();
         if (_fullscreen)
         {
             _libraryWidth = LibraryColumn.Width;
@@ -331,6 +348,7 @@ public partial class MainWindow : Window
         {
             _overlay = new OverlayWindow { Owner = this, DataContext = _player };
             _overlay.Follow(_player);
+            TextScale.Apply(_overlay.Bar);
             _overlay.PreviewKeyDown += OnKey;
             _overlay.Closed += (_, _) => _overlay = null;
             _overlay.MouseWheel += (_, e) => _player.Volume += Math.Sign(e.Delta) * 5;
@@ -380,17 +398,17 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && _fullscreen) ToggleFullscreen();
         else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && !_fullscreen) LibraryView.FocusSearch();
         else if (e.Key == Key.G && Keyboard.Modifiers == ModifierKeys.Control && !_fullscreen) LibraryView.ShowTimeline();
+        else if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control && !_fullscreen) ShowSettings();
+        else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.Control) ToggleMiniPlayer();
+        else if (e.Key == Key.T && Keyboard.Modifiers == ModifierKeys.Control) Topmost = _settings.AlwaysOnTop = !_settings.AlwaysOnTop;
+        else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) _player.Open.Execute(null);
         else if (typing) return;
         // Left and right skip in a film. Sliders, drop-downs and the section tabs need the arrows themselves.
         else if (e.Key is Key.Left or Key.Right && _player.CanSeek && Keyboard.Modifiers == ModifierKeys.None
                  && e.OriginalSource is not (Slider or ComboBox or ComboBoxItem or RadioButton))
             _player.Skip(e.Key == Key.Right ? 10 : -10);
         else if (e.Key == Key.Home && _player.CanSeek && e.OriginalSource is not (ListBoxItem or ListBox or Slider)) _player.StartOver();
-        else if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control && !_fullscreen) ShowSettings();
-        else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.Control) ToggleMiniPlayer();
-        else if (e.Key == Key.T && Keyboard.Modifiers == ModifierKeys.Control) Topmost = _settings.AlwaysOnTop = !_settings.AlwaysOnTop;
         else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && !_fullscreen) LibraryView.ToggleSelectedFavourite();
-        else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) _player.Open.Execute(null);
         else if (Keyboard.Modifiers != ModifierKeys.None) return;
         // A focused button keeps Space for itself, so keyboard-only users can still press it.
         else if (e.Key == Key.Space && e.OriginalSource is not ButtonBase) _player.PlayPause.Execute(null);
@@ -416,6 +434,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        (Application.Current as App)?.StopListening();
         SaveSettings();
         _player.Dispose(); // before WPF destroys the video window mpv is drawing into
         _resumeWrites.Wait(TimeSpan.FromSeconds(3));

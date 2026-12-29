@@ -57,6 +57,13 @@
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="audio/x-mpegurl" />
             </intent-filter>
+            <!-- An address sent without a type matches no filter that names types. Not http: that would offer the app for every web link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="rtsp" />
+                <data android:scheme="rtmp" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".ReminderReceiver" android:exported="false">

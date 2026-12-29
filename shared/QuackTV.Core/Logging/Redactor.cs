@@ -17,7 +17,7 @@ public static partial class Redactor
             // An "@" further on: either the login holds an unescaped "/" and the host comes after the "@", or the "@" is
             // part of a password in the path or query. They look the same, so neither side is shown as the host.
             authority = rest.Contains('@') ? "…" : authority[(authority.LastIndexOf('@') + 1)..];
-            var trailing = rest.Length > 0 && rest[^1] is ':' or '.' or ',' or ')' ? rest[^1].ToString() : "";
+            var trailing = rest.Length > 0 && rest[^1] is ':' or '.' or ',' or ')' or '\'' ? rest[^1].ToString() : "";
             var extension = Extension().Match(rest[..(rest.Length - trailing.Length)].Split('?', '#')[0]).Value;
             return m.Groups[1].Value + authority + (rest.Length > 1 ? "/…" + extension : "") + trailing;
         });
@@ -26,19 +26,20 @@ public static partial class Redactor
         return Secret().Replace(text, "$1=…");
     }
 
-    [GeneratedRegex("""\b([a-z][a-z0-9+.-]*://)([^\s/?#"']*)([^\s"']*)""", RegexOptions.IgnoreCase)]
+    // An apostrophe does not end an address: a password may hold one.
+    [GeneratedRegex("""\b([a-z][a-z0-9+.-]*://)([^\s/?#"]*)([^\s"]*)""", RegexOptions.IgnoreCase)]
     private static partial Regex Address();
 
     [GeneratedRegex(@"\.(m3u8?|ts|mp4|mkv|avi|mpd|xml|gz)$", RegexOptions.IgnoreCase)]
     private static partial Regex Extension();
 
     // The same paths without a scheme, as network libraries print them.
-    [GeneratedRegex("""/(live|movie|series|timeshift)/[^\s"']+""", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("""/(live|movie|series|timeshift)/[^\s"]+""", RegexOptions.IgnoreCase)]
     private static partial Regex AccountPath();
 
     [GeneratedRegex(@"\b(cookie|set-cookie|authorization|proxy-authorization)\s*:\s*[^\r\n]+", RegexOptions.IgnoreCase)]
     private static partial Regex Header();
 
-    [GeneratedRegex("""\b(user(?:name)?|u|pass(?:word)?|pwd|p|token|key|auth|apikey|api_key|sig|signature)=[^&\s"']+""", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("""\b(user(?:name)?|u|pass(?:word)?|pwd|p|token|key|auth|apikey|api_key|sig|signature)=[^&\s"]+""", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
 }

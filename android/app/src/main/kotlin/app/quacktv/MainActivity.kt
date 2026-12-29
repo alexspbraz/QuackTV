@@ -116,7 +116,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val saved = app.prefs.flow.first()
             Language.set(saved.language) // before the first screen is drawn
-            val resume = saved.startOnLastChannel && savedInstanceState == null && intent?.action != WATCH_REMINDER
+            val resume = saved.startOnLastChannel && savedInstanceState == null && intent?.action != WATCH_REMINDER &&
+                // Not over what another app handed over, nor again to a TV that is still playing.
+                intent?.action != Intent.ACTION_VIEW && vm.casting.value == null
             val last = if (resume) app.repository.dao.lastWatched().first() else null
             if (last != null) vm.play(last)
             startOnLive = last != null

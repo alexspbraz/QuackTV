@@ -1,4 +1,5 @@
 using System.Windows;
+using QuackTV.Core.Localization;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -16,10 +17,19 @@ public partial class TimelineWindow : Window
     public TimelineWindow(TimelineViewModel model, ChannelRow? select)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         DataContext = _model = model;
         _clock.Tick += (_, _) => Redraw(this); // moves the "now" line
         Closed += (_, _) => _clock.Stop();
         PreviewKeyDown += OnKey;
+        // Only once a search has answered, or it would flash while the user types.
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TimelineViewModel.Search) or nameof(TimelineViewModel.Results))
+                // The text changes, so that it is announced.
+                NoResults.Text = e.PropertyName == nameof(TimelineViewModel.Results) && model.Searching && model.Results.Count == 0
+                    ? L.T("No programmes found") : "";
+        };
         PreviewMouseWheel += OnWheel;
         Loaded += (_, _) =>
         {

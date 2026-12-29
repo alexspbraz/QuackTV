@@ -49,7 +49,7 @@ class ResumeTest {
             suspend fun saved() = app.repository.dao.resumePosition(id, "film")
 
             onMain { engine.play(film) }
-            waitFor("the length") { onMain { engine.progress().second } > 100_000 }
+            waitFor("the length") { onMain { engine.progress().second } > 150_000 }
             onMain { engine.seekTo(45_000) }
             waitFor("playback after the jump") { onMain { engine.progress().first } > 46_000 }
             onMain { engine.stop() }

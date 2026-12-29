@@ -22,7 +22,7 @@ public sealed class PhonePairing : IDisposable
     private const int MaxHead = 8192, MaxBody = 16384, MaxWrong = 20;
     private static string Wanted => L.T("Enter an http(s) link, or the server, username and password.");
 
-    private readonly TcpListener _listener = new(IPAddress.Any, 0);
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _slots = new(8);
     private readonly Action<Paired> _received;
@@ -31,8 +31,10 @@ public sealed class PhonePairing : IDisposable
 
     /// <param name="received">Called once, from a background thread.</param>
     /// <param name="stopped">Called from a background thread when too many wrong codes ended it.</param>
-    public PhonePairing(Action<Paired> received, Action? stopped = null)
+    /// <param name="address">Where to listen; the home network's address when left out, so a VPN cannot reach it.</param>
+    public PhonePairing(Action<Paired> received, Action? stopped = null, IPAddress? address = null)
     {
+        _listener = new(address ?? (LocalAddress() is { } home ? IPAddress.Parse(home) : IPAddress.Any), 0);
         _received = received;
         _stopped = stopped;
         _listener.Start();

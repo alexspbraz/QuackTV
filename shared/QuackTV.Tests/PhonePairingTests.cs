@@ -9,7 +9,7 @@ public class PhonePairingTests
     public async Task Takes_one_login_with_any_characters_in_the_password()
     {
         var got = new TaskCompletionSource<Paired>();
-        using var server = new PhonePairing(got.SetResult);
+        using var server = new PhonePairing(got.SetResult, address: System.Net.IPAddress.Loopback);
         using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}/") };
         const string password = "a&b+c%d é";
 
@@ -28,7 +28,7 @@ public class PhonePairingTests
     [Fact]
     public async Task A_mistake_keeps_what_was_typed_except_anything_that_can_hold_a_password()
     {
-        using var server = new PhonePairing(_ => { });
+        using var server = new PhonePairing(_ => { }, address: System.Net.IPAddress.Loopback);
         using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}/") };
         async Task<string> Send(string body) =>
             await (await http.PostAsync(server.Code, new StringContent(body))).Content.ReadAsStringAsync();
@@ -47,7 +47,7 @@ public class PhonePairingTests
     [Fact]
     public async Task Cannot_be_framed_or_sniffed()
     {
-        using var server = new PhonePairing(_ => { });
+        using var server = new PhonePairing(_ => { }, address: System.Net.IPAddress.Loopback);
         using var http = new HttpClient();
         var reply = await http.GetAsync($"http://127.0.0.1:{server.Port}/{server.Code}");
         Assert.Equal("nosniff", reply.Headers.GetValues("X-Content-Type-Options").Single());
@@ -58,7 +58,7 @@ public class PhonePairingTests
     public async Task Says_when_wrong_codes_stopped_it()
     {
         var stopped = new TaskCompletionSource();
-        using var server = new PhonePairing(_ => { }, () => stopped.TrySetResult());
+        using var server = new PhonePairing(_ => { }, () => stopped.TrySetResult(), System.Net.IPAddress.Loopback);
         using var http = new HttpClient();
         for (var i = 0; i < 19; i++) await http.GetAsync($"http://127.0.0.1:{server.Port}/wrong");
         Assert.False(stopped.Task.IsCompleted);

@@ -104,6 +104,34 @@ public sealed class XtreamTests : IDisposable
     }
 
     [Fact]
+    public async Task Films_the_server_does_not_give_hold_nothing_back()
+    {
+        var films = _answers["get_vod_streams"];
+        _answers.Remove("get_vod_streams"); // answers 404
+        var id = _library.AddPlaylist("X", Source(), 0);
+        Assert.Equal(["Films"], (await _service.RefreshAsync(id)).FailedLists);
+        Assert.Equal("Fake News", Row(id, "Fake News").Name);
+
+        _answers["get_vod_streams"] = films;
+        Assert.Empty((await _service.RefreshAsync(id)).FailedLists);
+        _answers.Remove("get_vod_streams");
+        await _service.RefreshAsync(id);
+        Assert.Equal("Film One", Row(id, "Film One").Name); // the stored ones stay
+
+        _library.UpdatePlaylist(id, "X", Source("another"), 0);
+        await _service.RefreshAsync(id);
+        Assert.DoesNotContain(_library.Channels(id, ChannelFilter.All, null), c => c.Name == "Film One"); // its address holds the old password
+    }
+
+    [Fact]
+    public async Task One_entry_may_not_fill_the_memory()
+    {
+        _answers["get_live_streams"] = $$"""[{"name":"{{new string('a', 20 * 1024 * 1024)}}","stream_id":1}]""";
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => Add());
+    }
+
+    [Fact]
     public async Task Imports_live_channels_and_films()
     {
         var id = await Add();

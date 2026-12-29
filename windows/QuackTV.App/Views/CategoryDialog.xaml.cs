@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using QuackTV.Core.ViewModels;
 using QuackTV.Core.Playlists;
+using QuackTV.Core.Storage;
 
 namespace QuackTV.App.Views;
 
@@ -16,9 +17,13 @@ public partial class CategoryDialog : Window
 
     private readonly LibraryViewModel _model;
 
+    // Read once and again after a change, not on every key typed in the search box: it scans all channels.
+    private IReadOnlyList<GroupInfo> _groups = [];
+
     public CategoryDialog(LibraryViewModel model)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         _model = model;
         Reload();
         Loaded += (_, _) => SearchBox.Focus();
@@ -26,9 +31,15 @@ public partial class CategoryDialog : Window
 
     private void Reload()
     {
+        _groups = _model.AllGroups();
+        Filter();
+    }
+
+    private void Filter()
+    {
         var term = SearchBox.Text.Trim();
         var selected = Categories.SelectedItems.Cast<Item>().Select(i => i.Name).ToHashSet();
-        var items = _model.AllGroups()
+        var items = _groups
             .Where(g => g.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase))
             .Select(g => new Item(g.Name, g.Count, !g.Hidden, g.Kind switch { ChannelKind.Vod => L.T("Films & series"), ChannelKind.Radio => L.T("Radio"), _ => L.T("Live TV") }))
             .ToList();
@@ -56,7 +67,7 @@ public partial class CategoryDialog : Window
 
     private void OnSearch(object sender, TextChangedEventArgs e)
     {
-        if (_model is not null) Reload();
+        if (_model is not null) Filter();
     }
 
     private async void OnTick(object sender, RoutedEventArgs e)

@@ -115,6 +115,13 @@ class XtreamTest {
                 assertThrows(PlaylistException::class.java) { XtreamReader.live(account, emptyMap(), text(answer)).toList() }.message)
     }
 
+    @Test fun oneHugeTextIsRefusedAndManySmallOnesAreNot() {
+        val huge = "[{\"stream_id\":1,\"name\":\"" + "x".repeat(17 * 1024 * 1024) + "\"}]"
+        assertThrows(PlaylistException::class.java) { XtreamReader.live(account, emptyMap(), text(huge)).toList() }
+        val many = List(5_000) { "{\"stream_id\":$it,\"name\":\"${"x".repeat(4_000)}\"}" }.joinToString(",", "[", "]")
+        assertEquals(5_000, XtreamReader.live(account, emptyMap(), text(many)).count())
+    }
+
     @Test fun hostileIdsNeverReachAnAddress() {
         val answer = """[{"stream_id":"../../x","name":"a"},{"stream_id":"1?x=2","name":"b"},{"name":"c"},7,null,
             {"stream_id":5,"container_extension":"mp4/../..","name":{"no":"object"}}]"""
@@ -155,6 +162,8 @@ class XtreamTest {
         )
         assertEquals(listOf("Show S03E01", "Show S03E02"), untidy.map { it.name })
         assertEquals("http://127.0.0.1:8795/series/demo/demo/1.mp4", untidy[0].url)
+        // A plain list of episodes.
+        assertEquals(listOf(1 to 1, 2 to 1), read("""{"episodes":[{"id":2,"season":2,"episode_num":1},{"id":1,"season":"1","episode_num":1}]}""").map { it.season to it.episode })
         // The season is the object's key when the episode does not say.
         assertEquals(listOf(4), read("""{"episodes":{"4":[{"id":1}]}}""").map { it.season })
         for (empty in listOf("{}", """{"episodes":null}""", """{"episodes":[]}""", "[]", "false", ""))

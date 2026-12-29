@@ -1,8 +1,10 @@
 package app.quacktv.core
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.File
 
 class M3uParserTest {
     private fun parse(text: String, source: UrlSource = UrlSource.REMOTE_PLAYLIST, base: String? = "http://host/lists/tv.m3u",
@@ -86,9 +88,9 @@ class M3uParserTest {
     }
 
     @Test fun sortsLiveFilmsAndRadio() {
-        for (u in listOf("http://h/movie/u/p/1.ts", "http://h/series/u/p/2.mkv", "http://h/films/a.MP4?x=1", "file:///sdcard/a.avi"))
+        for (u in listOf("http://h/movie/u/p/1.ts", "http://h/series/u/p/2.mkv", "http://h/films/a.MP4?x=1", "file:///sdcard/a.avi", "rtsp://h/movie/1"))
             assertEquals(u, Kind.VOD, kindOf(u))
-        for (u in listOf("http://h/live/u/p/1.ts", "http://h/index.m3u8", "http://h/channel", "udp://@239.0.0.1:1/a.mp4"))
+        for (u in listOf("http://h/live/u/p/1.ts", "http://h/index.m3u8", "http://h/channel", "udp://@239.0.0.1:1234"))
             assertEquals(u, Kind.LIVE, kindOf(u))
         assertEquals(Kind.RADIO, kindOf("http://h/stream.mp3"))
         for (group in listOf("Rádios", "RADIO PT", "Music", "Música")) assertEquals(group, Kind.RADIO, kindOf("http://h/1", group = group))
@@ -96,6 +98,27 @@ class M3uParserTest {
         assertEquals(Kind.VOD, kindOf("http://h/movie/u/p/1.mkv", group = "Music")) // a concert film stays a film
         val c = parse("#EXTINF:-1 tvg-type=\"movie\",A\nhttp://h/1\n#EXTINF:-1 radio=\"true\",B\nhttp://h/2\n#EXTINF:-1 tvg-type=\"live\",C\nhttp://h/3.mp4").first
         assertEquals(listOf(Kind.VOD, Kind.RADIO, Kind.LIVE), c.map { it.kind })
+    }
+
+    // Shared with the desktop app: both must sort the same way.
+    @Test fun sortsTheSharedExamples() {
+        val cases = JSONArray(File("../../shared/testdata/kinds.json").readText())
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val attributes = mapOf("tvg-type" to "tvgType", "type" to "type", "radio" to "radio", "media" to "media", "group-title" to "group")
+                .filterValues(case::has).map { (name, field) -> " $name=\"${case.get(field)}\"" }.joinToString("")
+            val kind = parse("#EXTINF:${case.optInt("duration", -1)}$attributes,A\n${case.getString("url")}").first.single().kind
+            assertEquals("$case", listOf("live", "vod", "radio").indexOf(case.getString("kind")), kind)
+        }
+    }
+
+    @Test fun aLengthOrMediaTrueMakesARecording() {
+        fun kind(info: String, url: String = "http://h/1") = parse("#EXTINF:$info,A\n$url").first.single().kind
+        assertEquals(Kind.VOD, kind("5400"))
+        assertEquals(Kind.VOD, kind("-1 media=\"true\""))
+        assertEquals(Kind.VOD, kind("-1 type=\"movie\""))
+        for (live in listOf("-1", "0", "", "-1 type=\"stream\"", "5400 tvg-type=\"live\"")) assertEquals(live, Kind.LIVE, kind(live))
+        assertEquals(Kind.RADIO, kind("200", "http://h/song.wma"))
     }
 
     @Test fun survivesMalformedLines() {

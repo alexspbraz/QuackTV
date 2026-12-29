@@ -17,6 +17,7 @@ public partial class PhoneDialog : Window
     public PhoneDialog()
     {
         InitializeComponent();
+        TextScale.Apply(this);
         _expiry.Tick += (_, _) => Expire();
         Loaded += (_, _) => { Start(); _expiry.Start(); };
         Closed += (_, _) => { Stop(); _expiry.Stop(); };

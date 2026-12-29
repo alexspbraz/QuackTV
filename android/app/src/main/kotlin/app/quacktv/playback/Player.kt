@@ -49,6 +49,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import kotlin.math.abs
 
 /** Time for the provider to see the old stream close. A press within it starts it again. */
 private const val SWITCH_GAP_MS = 500L
@@ -59,6 +60,8 @@ data class PlayerState(
     val buffering: Boolean = false,
     /** Shown over the video; never contains an address. */
     val message: String? = null,
+    /** The [message] is final: nothing more is tried without the user. */
+    val gaveUp: Boolean = false,
     val live: Boolean = true,
     val tracks: Tracks = Tracks.EMPTY,
     val speed: Float = 1f,
@@ -67,7 +70,10 @@ data class PlayerState(
     val height: Int = 0,
     /** Licensed playback: such pictures can only be drawn on the standard video surface. */
     val licensed: Boolean = false,
-)
+) {
+    /** The [message] as shown, with what to do next. The one about protection says so itself. */
+    val notice get() = message?.let { if (gaveUp && it != PROTECTED) it + " " + tr("Try again, or choose something else.") else it }
+}
 
 /** UDP unicast or multicast, with the RTP header removed when there is one. */
 @UnstableApi
@@ -125,15 +131,18 @@ private class DatagramSource : BaseDataSource(true) {
     }
 }
 
-/** udp:// and rtp:// go to [DatagramSource]; everything else to Media3's own sources. */
+/** udp:// and rtp:// go to [DatagramSource]; everything else that is [allowed] to Media3's own sources. */
 @UnstableApi
-private class RoutingSource(private val other: DataSource, private val datagram: DataSource = DatagramSource()) : DataSource {
+private class RoutingSource(
+    private val other: DataSource, private val allowed: (Uri) -> Boolean, private val datagram: DataSource = DatagramSource(),
+) : DataSource {
     private var current: DataSource = other
     override fun addTransferListener(listener: androidx.media3.datasource.TransferListener) {
         other.addTransferListener(listener)
         datagram.addTransferListener(listener)
     }
     override fun open(dataSpec: DataSpec): Long {
+        if (!allowed(dataSpec.uri)) throw IOException("a stream may not open this device's files")
         current = if (dataSpec.uri.scheme?.lowercase() in listOf("udp", "rtp")) datagram else other
         return current.open(dataSpec)
     }
@@ -197,6 +206,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
     private var subtitle: Uri? = null
     /** Where the next load starts; 0 means the beginning (or the live edge). */
     private var startAt = 0L
+    private var lastDuration = 0L
     /** Told how far into a film playback is, every so often and whenever it is about to be lost. */
     var onProgress: (Channel, positionMs: Long, durationMs: Long) -> Unit = { _, _, _ -> }
     private val ticker = Handler(Looper.getMainLooper())
@@ -215,11 +225,11 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
 
     /** [connection]: the stream could not be fetched, which a fresher address may cure. */
     private fun giveUp(message: String, connection: Boolean = false) {
-        state.update { it.copy(message = message, buffering = false) }
+        state.update { it.copy(message = message, gaveUp = true, buffering = false) }
         val channel = state.value.channel ?: return
         if (!settings.switchVersions || channel.kind != Kind.LIVE || channel.playlistId == 0L) return
         // Posted: the next channel must not be loaded from inside the failing player's own callback.
-        handler.post { if (state.value.channel === channel) onLiveFailed(channel, connection) }
+        handler.post { state.value.channel?.takeIf { it.playlistId == channel.playlistId && it.key == channel.key }?.let { onLiveFailed(it, connection) } }
     }
     private val freeze = FreezeWatch()
     /** Whether the picture has somewhere to be drawn; without that (background sound) it rightly stands still. */
@@ -251,7 +261,9 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         val duration = player.duration
         val position = player.currentPosition
         if (duration == C.TIME_UNSET || position <= 0) return
-        startAt = position
+        // A finished film starts over the next time it is loaded.
+        startAt = if (player.playbackState == Player.STATE_ENDED) 0 else position
+        lastDuration = duration
         onProgress(channel, position, duration)
     }
 
@@ -262,7 +274,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         val video = player.videoDecoderCounters
         val audio = player.audioDecoderCounters
         if (!settings.autoReconnect || !onSurface || !player.isPlaying || channel.kind == Kind.VOD ||
-            !ReconnectPolicy.applies(channel.url, false) || video == null || audio == null
+            !ReconnectPolicy.applies(channel.url, false, channel.knownKind) || video == null || audio == null
         ) {
             freeze.reset()
             return
@@ -275,6 +287,9 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         player.stop() // gives the decoders back, as leaving the channel does
         recover(true, tr("The picture froze."))
     }
+
+    /** A backup from Windows holds several, in order of preference: "por,pt,eng". */
+    private fun languages(setting: String) = setting.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
 
     private fun build(): ExoPlayer {
         val key = listOf(settings.bufferSeconds, settings.preferFfmpeg || softwareDecoding, settings.passthrough, settings.subtitleLanguage, settings.audioLanguage)
@@ -315,11 +330,11 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         player.setWakeMode(C.WAKE_MODE_NETWORK)
         if (settings.subtitleLanguage.isNotEmpty()) {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setPreferredTextLanguage(settings.subtitleLanguage).build()
+                .setPreferredTextLanguages(*languages(settings.subtitleLanguage)).build()
         }
         if (settings.audioLanguage.isNotEmpty()) {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setPreferredAudioLanguage(settings.audioLanguage).build()
+                .setPreferredAudioLanguages(*languages(settings.audioLanguage)).build()
         }
         player.volume = state.value.volume
         player.addListener(listener)
@@ -354,13 +369,15 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
             if (isPlaying) ticker.postDelayed(tick, 10_000) else remember()
             if (isPlaying) {
                 policy.playing(SystemClock.elapsedRealtime())
-                state.update { it.copy(playing = true, message = it.message?.takeIf { m -> m == PROTECTED }) }
+                state.update { it.copy(playing = true, gaveUp = false, message = it.message?.takeIf { m -> m == PROTECTED }) }
             } else {
                 state.update { it.copy(playing = false) }
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            // A Play key on the emptied player "ends" at once; that is no channel ending.
+            if (exo?.mediaItemCount == 0) return
             state.update {
                 it.copy(
                     buffering = playbackState == Player.STATE_BUFFERING,
@@ -408,7 +425,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
                 }
                 error.errorCode in 2000..2999 -> recover(true, describe(error))
                 // The device's sound, not the channel: another version would fail the same way.
-                error.errorCode in 5000..5999 -> state.update { it.copy(buffering = false, message = describe(error)) }
+                error.errorCode in 5000..5999 -> state.update { it.copy(buffering = false, message = describe(error), gaveUp = true) }
                 else -> giveUp(describe(error))
             }
         }
@@ -431,8 +448,8 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
     }
 
     private fun recover(failed: Boolean, reason: String) {
-        val url = state.value.channel?.url ?: return
-        if (!ReconnectPolicy.applies(url, failed)) {
+        val channel = state.value.channel ?: return
+        if (!ReconnectPolicy.applies(channel.url, failed, channel.knownKind)) {
             if (failed) giveUp(reason, true)
             return
         }
@@ -442,10 +459,13 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
             return
         }
         remember() // the reload continues where the film broke off
-        state.update { it.copy(message = reason + " " + tr("Reconnecting (%s/%s)…", policy.attempt, policy.limit)) }
+        state.update { it.copy(message = reason + " " + tr("Reconnecting (%s/%s)…", policy.attempt, policy.limit), gaveUp = false) }
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ load() }, delay)
     }
+
+    /** What the playlist says it is; null for an address opened on its own, whose kind is only assumed. */
+    private val Channel.knownKind get() = kind.takeIf { playlistId != 0L }
 
     private var switchingUntil = 0L
 
@@ -468,8 +488,10 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         lastFrames = 0 to 0L
         subtitle = null
         startAt = fromMs
+        lastDuration = 0
         exo?.setPlaybackSpeed(1f)
-        state.update { PlayerState(channel = channel, buffering = true, volume = it.volume, licensed = licence != null) }
+        // A number the playlist did not give is stored below zero.
+        state.update { PlayerState(channel = channel.copy(number = abs(channel.number)), buffering = true, volume = it.volume, licensed = licence != null) }
         if (wait) {
             switchingUntil = now + SWITCH_GAP_MS
             handler.postDelayed({ load() }, SWITCH_GAP_MS)
@@ -487,20 +509,20 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         policy.reset()
         renew = true
         exo?.stop()
-        state.update { it.copy(message = null, buffering = true) }
+        state.update { it.copy(message = null, gaveUp = false, buffering = true) }
         load()
     }
 
     private fun load() {
         val channel = state.value.channel ?: return
         if (!UrlPolicy.isAllowed(channel.url)) {
-            state.update { it.copy(message = tr("That address is not allowed."), buffering = false) }
+            state.update { it.copy(message = tr("That address is not allowed."), gaveUp = true, buffering = false) }
             return
         }
         val licensed = drm
         if (licensed != null && !DeviceDrm.supports(licensed)) {
             exo?.stop()
-            state.update { it.copy(message = tr("This device cannot play this kind of protection."), buffering = false) }
+            state.update { it.copy(message = tr("This device cannot play this kind of protection."), gaveUp = true, buffering = false) }
             return
         }
         val player = build()
@@ -515,7 +537,10 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
             .setUserAgent(channel.userAgent ?: "QuackTV")
             .setDefaultRequestProperties(headers)
         val default = DefaultDataSource.Factory(context, web)
-        val sources = DataSource.Factory { RoutingSource(default.createDataSource()) }
+        val picked = subtitle // the user's own file, which may be anywhere
+        val sources = DataSource.Factory {
+            RoutingSource(default.createDataSource(), { it == picked || UrlPolicy.mayOpen(it.toString(), channel.url) })
+        }
 
         val item = MediaItem.Builder()
             .setUri(channel.url)
@@ -569,8 +594,11 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
 
     fun togglePause() {
         val player = exo ?: return
-        if (player.playbackState == Player.STATE_IDLE) {
+        if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) {
             resume()
+        } else if (player.playbackState == Player.STATE_ENDED && state.value.channel?.kind == Kind.VOD) {
+            player.seekToDefaultPosition()
+            player.play()
         } else if (player.playWhenReady) {
             player.pause()
         } else {
@@ -581,13 +609,17 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
 
     fun seekTo(positionMs: Long) {
         val player = exo ?: return
-        if (player.duration != C.TIME_UNSET) player.seekTo(positionMs.coerceIn(0, player.duration))
+        // Put away: there is nothing to seek yet, so this is where Play will load it.
+        if (player.mediaItemCount == 0) startAt = positionMs.coerceIn(0, lastDuration)
+        else if (player.duration != C.TIME_UNSET) player.seekTo(positionMs.coerceIn(0, player.duration))
     }
 
-    fun seekBy(deltaMs: Long) = seekTo((exo?.currentPosition ?: 0) + deltaMs)
+    fun seekBy(deltaMs: Long) = seekTo(progress().first + deltaMs)
 
     /** Position and length in milliseconds; length is 0 while unknown. */
-    fun progress(): Pair<Long, Long> = exo?.let { it.currentPosition to it.duration.coerceAtLeast(0) } ?: (0L to 0L)
+    /** Position and length. A film that was put away keeps them, though the player holds nothing. */
+    fun progress(): Pair<Long, Long> = exo?.takeIf { it.mediaItemCount > 0 }
+        ?.let { it.currentPosition to it.duration.coerceAtLeast(0) } ?: (startAt to lastDuration)
 
     fun stop() {
         session++
@@ -595,9 +627,15 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         ticker.removeCallbacks(tick)
         ticker.removeCallbacks(watch)
         handler.removeCallbacksAndMessages(null)
-        exo?.stop()
-        if (multicast.isHeld) multicast.release()
+        empty()
         state.update { PlayerState(volume = it.volume) }
+    }
+
+    /** Without its item too: a Play key reaches the media session directly and would start it again, out of sight. */
+    private fun empty() {
+        exo?.stop()
+        exo?.clearMediaItems()
+        if (multicast.isHeld) multicast.release()
     }
 
     /** Leaving the screen: give the decoders back but remember the channel. */
@@ -605,15 +643,15 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         session++
         remember()
         handler.removeCallbacksAndMessages(null)
-        exo?.stop()
-        if (multicast.isHeld) multicast.release()
+        empty()
     }
 
     fun resume() {
         val player = exo ?: return
-        if (state.value.channel != null && player.playbackState == Player.STATE_IDLE) {
+        if (state.value.channel != null && (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0)) {
             handler.removeCallbacksAndMessages(null)
             policy.reset()
+            state.update { it.copy(message = null, gaveUp = false, buffering = true) }
             load()
         }
     }
@@ -688,9 +726,18 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         load()
     }
 
+    /** The app is closed. The process may live on, so the next start must not find a channel that nothing plays. */
     fun release() {
+        session++
         remember()
+        if (multicast.isHeld) multicast.release()
         drop()
+        state.update { PlayerState(volume = it.volume) }
+    }
+
+    /** A playlist refresh gives every channel a new id; [id] is the new one of the channel that is playing. */
+    fun renumber(playlistId: Long, key: String, id: Long) = state.update {
+        if (it.channel?.playlistId == playlistId && it.channel.key == key) it.copy(channel = it.channel.copy(id = id)) else it
     }
 
     private fun drop() {

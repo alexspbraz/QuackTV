@@ -20,6 +20,14 @@ public class PlaybackLogicTests
     public void Reconnects_streams_but_not_finished_recordings_or_local_files(string url, bool failed, bool expected) =>
         Assert.Equal(expected, ReconnectPolicy.Applies(url, failed));
 
+    [Theory]
+    [InlineData("http://h/live/1.flv", Core.Playlists.ChannelKind.Live, true)] // the playlist says so, whatever the address
+    [InlineData("http://h/live/1.flv", Core.Playlists.ChannelKind.Radio, false)]
+    [InlineData("http://h/1.ts", Core.Playlists.ChannelKind.Vod, false)]
+    [InlineData(@"C:\videos\a.flv", Core.Playlists.ChannelKind.Live, false)]
+    public void The_playlists_word_counts_before_the_address(string url, Core.Playlists.ChannelKind kind, bool expected) =>
+        Assert.Equal(expected, ReconnectPolicy.Applies(url, failed: false, kind));
+
     [Fact]
     public void Backs_off_and_gives_up()
     {

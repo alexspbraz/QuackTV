@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Windows high contrast: only the system colours. Hover is transparent so a selected row keeps its colour under the mouse. -->
+    <SolidColorBrush x:Key="WindowBrush" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="PanelBrush" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="HoverBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="DividerBrush" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="TextBrush" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="MutedTextBrush" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="SelectedTextBrush" Color="{x:Static SystemColors.HighlightTextColor}" />
+    <SolidColorBrush x:Key="ProgrammeBrush" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="LogoPlateBrush" Color="#8A909C" />
+</ResourceDictionary>

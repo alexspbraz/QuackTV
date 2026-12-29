@@ -102,6 +102,12 @@ class ReconnectPolicyTest {
         assertTrue(applies("http://h/films/a.mp4", true))
         assertFalse(applies("file:///storage/a.ts", true))
         assertFalse(applies("content://x/a.ts", true))
+        // What the playlist says goes before the address.
+        assertTrue(ReconnectPolicy.applies("http://h/3.flv", false, Kind.LIVE))
+        assertFalse(ReconnectPolicy.applies("http://h/1", false, Kind.VOD))
+        assertTrue(ReconnectPolicy.applies("http://h/1", true, Kind.VOD))
+        assertTrue(ReconnectPolicy.applies("http://h/r", false, Kind.RADIO))
+        assertFalse(ReconnectPolicy.applies("http://h/r.mp3", false, Kind.RADIO))
     }
 
     @Test fun backsOffAndGivesUp() {
@@ -142,6 +148,23 @@ class ReconnectPolicyTest {
         val sizes = sequenceOf("a", "b", "c", "long text", "d").batches(2, text = 5, size = String::length).toList()
         assertEquals(listOf(listOf("a", "b"), listOf("c", "long text"), listOf("d")), sizes)
         assertEquals(emptyList<List<String>>(), emptySequence<String>().batches(2, size = String::length).toList())
+    }
+
+    @Test fun aMomentOfBufferingDoesNotRestartTheTwoMinutes() {
+        val p = ReconnectPolicy()
+        p.playing(0)
+        repeat(3) { p.next(0) }
+        p.playing(0)
+        p.playing(100_000) // back from buffering
+        assertEquals(1000L, p.next(130_000))
+    }
+
+    @Test fun aRemoteStreamOpensNoLocalFiles() {
+        val remote = "http://h/live.m3u8"
+        for (local in listOf("file:///data/data/app.quacktv/databases/q.db", "/data/x", "content://contacts/1", "asset:///a", "android.resource://a/1", "rawresource:///1", "FILE:///x"))
+            assertFalse(local, UrlPolicy.mayOpen(local, remote))
+        for (fine in listOf("https://h/1.ts", "HTTP://h/1.ts", "data:text/plain,x", "rtmp://h/a", remote)) assertTrue(fine, UrlPolicy.mayOpen(fine, remote))
+        assertTrue(UrlPolicy.mayOpen("file:///storage/1.ts", "file:///storage/a.m3u8"))
     }
 
     @Test fun onlyAStreamThatStayedUpEarnsAFreshSet() {

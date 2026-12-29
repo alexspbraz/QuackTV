@@ -67,6 +67,7 @@
                         </Trigger>
                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
                         </DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
@@ -91,6 +92,7 @@
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />

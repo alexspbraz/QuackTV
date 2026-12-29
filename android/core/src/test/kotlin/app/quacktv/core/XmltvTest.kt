@@ -34,6 +34,30 @@ class XmltvTest {
     private fun gzip(text: String) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(text.toByteArray()) } }.toByteArray()
     private fun utc(y: Int, mo: Int, d: Int, h: Int, m: Int) = LocalDateTime.of(y, mo, d, h, m).toEpochSecond(ZoneOffset.UTC)
 
+    @Test fun nestingHasALimit() {
+        val deep = "<a>".repeat(100)
+        for (text in listOf("<tv>$deep", "<tv><programme channel=\"a\" start=\"20261128203000\">$deep", "<tv><channel id=\"a\">$deep"))
+            assertEquals("The guide is too large.", assertThrows(GuideException::class.java) { read(text.toByteArray()) }.message)
+        // Many side by side are no problem.
+        assertEquals(emptyList<EpgItem>(), read("<tv>${"<a><b/></a>".repeat(1000)}</tv>".toByteArray()))
+    }
+
+    @Test fun anErrorKeepsWhatCameBeforeIt() {
+        fun programmes(n: Int) = "<programme channel=\"a\" start=\"20261128203000\"><title>T</title></programme>".repeat(n)
+        for (end in listOf("<broken", "<a></b></tv>", "", "<programme channel=\"a\" start=\"20261128203000\"><title>T")) {
+            var error: Exception? = null
+            // Three to a batch: the last, unfinished one must not be lost with the error.
+            val batches = Xmltv.readUntilError("<tv>${programmes(4)}$end".byteInputStream()) { error = it }.batches(3, size = EpgItem::textLength).toList()
+            assertEquals(end, listOf(3, 1), batches.map { it.size })
+            assertTrue(end, error != null)
+        }
+        fun fine(text: String) = Xmltv.readUntilError(text.byteInputStream()) { throw AssertionError(it) }.toList()
+        assertEquals(4, fine("<tv>${programmes(4)}</tv>\n").size)
+        // A limit is no slip of the pen: nothing of such a file is used.
+        assertThrows(GuideException::class.java) { fine("<tv>${programmes(4)}${"<a>".repeat(100)}") }
+        assertThrows(GuideException::class.java) { fine("<html/>") }
+    }
+
     @Test fun readsPlainAndGzippedFiles() {
         for (bytes in listOf(sample.toByteArray(), gzip(sample))) {
             val items = read(bytes)

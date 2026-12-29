@@ -9,12 +9,21 @@ see Settings → Diagnostics.
 **"Can't reach this stream" / "The server refused the stream"** The server is down, the address is blocked in your country, or it
 needs headers the playlist does not provide. A stream that never opened is retried once. One that was playing and
 dropped is retried 5 times (1, 2, 4, 8, 8 s). The count starts over only after two minutes of steady playback.
+To try again yourself, press Play or choose the channel again.
 
 **Picture but no sound with a receiver** Turn off Settings → Audio passthrough.
 
 **Guide is empty** The playlist may not name a guide. Add one or more XMLTV addresses (one per line, up to five)
 under Playlists → your playlist → Edit → More options, then "Refresh guide now". To match a single channel, long-press it
 and select Choose guide channel.
+
+**"Guides with an error, only partly read"** The guide file is damaged. QuackTV uses the part before the error, if it has
+more programmes than the guide it already had, and downloads the whole file again next time.
+
+**A channel is in the wrong section, or changed section after an update** QuackTV follows what the playlist says
+(`tvg-type`, `radio`, `media`), then the address, the category name (radio or music) and the length. To move a channel, long-press it.
+
+**A channel number opens another channel** The playlist's own numbers come first, then the position in the list.
 
 **Guide times are shifted** Adjust Settings → Guide time correction.
 

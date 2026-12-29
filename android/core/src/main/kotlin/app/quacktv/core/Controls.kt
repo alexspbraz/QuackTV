@@ -55,10 +55,10 @@ private fun filmAction(keyCode: Int): RemoteAction? = when (keyCode) {
 
 /**
  * Where to continue a film next time, or null to start from the beginning: barely started, or as good as
- * finished (the last 5%, at least 30 s, is credits).
+ * finished (the last 5%, at least a minute, is credits), or too short to matter. The same rule as the desktop app.
  */
 fun resumeAt(positionMs: Long, durationMs: Long): Long? =
-    positionMs.takeIf { durationMs > 0 && it >= 10_000 && it < durationMs - maxOf(30_000, durationMs / 20) }
+    positionMs.takeIf { durationMs >= 120_000 && it >= 30_000 && it < durationMs - maxOf(60_000, durationMs / 20) }
 
 data class Slot(val start: Long, val stop: Long)
 

@@ -37,6 +37,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.allowRgb565
+import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.time.LocalDateTime
@@ -88,7 +89,18 @@ class QuackApp : Application(), SingletonImageLoader.Factory {
             // Room would leave it off on small boxes, where an import then blocks every list until it ends.
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING).build()
     }
-    val repository by lazy { Repository(this, database, http) }
+    val repository: Repository by lazy {
+        Repository(this, database, http).also { repo ->
+            // The channel that is playing keeps its logo, its programme and its place in the lists.
+            repo.onImported = { playlist ->
+                withContext(Dispatchers.Main) {
+                    engine.states.value.channel?.takeIf { it.playlistId == playlist }?.let { channel ->
+                        repo.idNow(channel)?.let { engine.renumber(playlist, channel.key, it) }
+                    }
+                }
+            }
+        }
+    }
     val prefs by lazy { Prefs(this) }
     val reminders by lazy { Reminders(this, repository.dao, scope) }
     val engine by lazy {

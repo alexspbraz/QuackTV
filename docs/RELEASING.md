@@ -14,10 +14,13 @@ in the title or notes of a desktop release, or "desktop" in those of an Android 
 
 - Desktop: `<Version>` in `windows/QuackTV.App/QuackTV.App.csproj`.
 - Android: `versionName` in `android/app/build.gradle.kts`. `versionCode` is 1000 plus the commit count.
+  Release from a full clone: the build stops if the number is below 1011, because phones would refuse the update.
 
 ## Desktop
 
-1. `windows\tools\fetch-libmpv.ps1`, then `windows\build\publish.ps1`.
+1. `windows\tools\fetch-libmpv.ps1`, then `windows\build\publish.ps1`. Both stop if the video engine is not the expected one.
+   To move to a new engine version, change the archive's address and checksum in `fetch-libmpv.ps1`, and put the SHA-256 of the
+   new `libmpv-2.dll` in `windows/tools/libmpv-2.dll.sha256`.
 2. Make `SHA256SUMS.txt` for the two downloads (`sha256sum`; the build script's own step needs PowerShell's `Get-FileHash`).
 3. Attach the engine files **to every release that ships a new engine version**: the `mpv-dev-lgpl-…7z` that
    `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. In the notes, say that these files are the video

@@ -15,12 +15,12 @@ public partial class PlaylistDialog : Window
     public PlaylistDialog(Playlist? existing, DrmSettings? drm = null, string? refused = null)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         SystemBox.SelectedValue = drm?.System ?? "";
         LicenseBox.Text = drm?.License ?? "";
         HeadersBox.Text = drm?.Headers.ReplaceLineEndings() ?? "";
         DrmSection.IsExpanded = drm is not null;
         MaxHeight = SystemParameters.WorkArea.Height;
-        Error.Text = refused ?? "";
         MoreOptions.IsExpanded = existing is not null && refused is null || drm is not null;
         Title = existing is null || refused is not null ? L.T("Add playlist") : L.T("Edit playlist");
         NameBox.Text = existing?.Name ?? "";
@@ -37,6 +37,13 @@ public partial class PlaylistDialog : Window
         Loaded += (_, _) => (XtreamChoice.IsChecked == true && refused is not null ? ServerBox : existing is null || refused is not null ? SourceBox : NameBox).Focus();
         // Chosen by the user, so move on to the first field that appeared.
         XtreamChoice.Click += (_, _) => Dispatcher.BeginInvoke(() => ServerBox.Focus());
+        // Last: filling the form must not clear it. After that, any correction does.
+        Error.Text = refused ?? "";
+        foreach (var box in new[] { SourceBox, ServerBox, UserBox, EpgBox, LicenseBox, HeadersBox })
+            box.TextChanged += (_, _) => Error.Text = "";
+        PasswordBox.PasswordChanged += (_, _) => Error.Text = "";
+        M3uChoice.Checked += (_, _) => Error.Text = "";
+        XtreamChoice.Checked += (_, _) => Error.Text = "";
     }
 
     public string PlaylistName { get; private set; } = "";

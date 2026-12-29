@@ -47,12 +47,12 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <UniformGrid DockPanel.Dock="Top" Rows="1" Margin="0,0,0,6">
-                <RadioButton x:Name="LiveTab" Content="{l:T 'Live TV'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Live TV'}" />
-                <RadioButton x:Name="VodTab" Content="{l:T 'Films'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasVod, Converter={StaticResource Visible}}" ToolTip="{l:T 'Films &amp; series'}" AutomationProperties.Name="{l:T 'Films &amp; series'}" />
-                <RadioButton x:Name="RadioTab" Content="{l:T 'Radio'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasRadio, Converter={StaticResource Visible}}" ToolTip="{l:T 'Radio and music'}" AutomationProperties.Name="{l:T 'Radio and music'}" />
-                <RadioButton x:Name="AllTab" Content="{l:T 'All'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Everything'}" />
-            </UniformGrid>
+            <WrapPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,0,0,6">
+                <RadioButton x:Name="LiveTab" Margin="6,0" Content="{l:T 'Live TV'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Live TV'}" />
+                <RadioButton x:Name="VodTab" Margin="6,0" Content="{l:T 'Films'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasVod, Converter={StaticResource Visible}}" ToolTip="{l:T 'Films &amp; series'}" AutomationProperties.Name="{l:T 'Films &amp; series'}" />
+                <RadioButton x:Name="RadioTab" Margin="6,0" Content="{l:T 'Radio'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasRadio, Converter={StaticResource Visible}}" ToolTip="{l:T 'Radio and music'}" AutomationProperties.Name="{l:T 'Radio and music'}" />
+                <RadioButton x:Name="AllTab" Margin="6,0" Content="{l:T 'All'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Everything'}" />
+            </WrapPanel>
             <Button DockPanel.Dock="Bottom" Click="OnEditCategories" Style="{StaticResource NeedsPlaylist}" HorizontalAlignment="Stretch" Margin="0,6,0,0" ToolTip="{l:T 'Show, hide, rename or move categories'}" AutomationProperties.Name="{l:T 'Edit categories…'}"><TextBlock Text="{l:T 'Edit categories…'}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
             <ListBox x:Name="FilterList" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"
                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -68,11 +68,11 @@
                     <DataTemplate>
                         <DockPanel>
                             <TextBlock x:Name="Count" DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{DynamicResource MutedTextBrush}" Margin="6,0,0,0" />
-                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" />
                         </DockPanel>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
                             </DataTrigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
@@ -83,9 +83,25 @@
         <Border Grid.Column="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,0,0,0" />
         <DockPanel Grid.Column="1" Margin="8,8,8,8">
             <Grid DockPanel.Dock="Top">
-                <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="{l:T 'Search channels'}" ToolTip="{l:T 'Search channels (Ctrl+F)'}" />
-                <TextBlock Style="{StaticResource Placeholder}" Tag="{Binding ElementName=SearchBox}" Text="{l:T 'Search channels'}" />
+                <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}">
+                    <TextBox.Style>
+                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                            <Setter Property="AutomationProperties.Name" Value="{l:T 'Search channels'}" />
+                            <Setter Property="ToolTip" Value="{l:T 'Search channels (Ctrl+F)'}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Section}" Value="Vod">
+                                    <Setter Property="AutomationProperties.Name" Value="{l:T 'Search films and series'}" />
+                                    <Setter Property="ToolTip" Value="{x:Null}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Section}" Value="Radio">
+                                    <Setter Property="AutomationProperties.Name" Value="{l:T 'Search radio'}" />
+                                    <Setter Property="ToolTip" Value="{x:Null}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBox.Style>
+                </TextBox>
+                <TextBlock Tag="{Binding ElementName=SearchBox}" Text="{Binding Path=(AutomationProperties.Name), ElementName=SearchBox}" Style="{StaticResource Placeholder}" />
             </Grid>
             <!-- Only in films and series. -->
             <WrapPanel x:Name="VodBar" DockPanel.Dock="Top" Margin="0,4,0,0" Visibility="Collapsed">
@@ -109,9 +125,21 @@
                 <TextBlock Text="{Binding SeriesPath, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding SeriesPath, Mode=OneWay}" Margin="4,0,0,0" />
             </DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Foreground="{DynamicResource MutedTextBrush}"
-                       TextWrapping="Wrap" Margin="4,6,4,0" AutomationProperties.LiveSetting="Polite"
-                       controls:Live.Text="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Margin="4,6,4,0" AutomationProperties.LiveSetting="Polite"
+                       controls:Live.Text="{Binding Text, RelativeSource={RelativeSource Self}}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                        <Style.Triggers>
+                            <!-- Shown in the middle instead, see below. -->
+                            <DataTrigger Binding="{Binding Visibility, ElementName=FailedPanel}" Value="Visible">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <Grid Margin="0,6,0,0" SizeChanged="OnListArea">
             <ListBox x:Name="ChannelList" ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}"
                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -123,6 +151,11 @@
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource CompactItem}">
                         <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                         <Setter Property="AutomationProperties.HelpText" Value="{Binding Details}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Favourite}" Value="True">
+                                <Setter Property="AutomationProperties.ItemStatus" Value="{l:T 'Favourite'}" />
+                            </DataTrigger>
+                        </Style.Triggers>
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
@@ -132,7 +165,8 @@
                             <Grid DockPanel.Dock="Left" Width="36" Height="28" Margin="0,0,8,0">
                                 <TextBlock x:Name="Initials" Text="{Binding Initials}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
-                                <Image x:Name="Picture" Stretch="Uniform" controls:Logo.Url="{Binding Logo}" />
+                                <Border x:Name="Plate" Background="{DynamicResource LogoPlateBrush}" CornerRadius="4" />
+                                <Image x:Name="Picture" Stretch="Uniform" Margin="2,1" controls:Logo.Url="{Binding Logo}" />
                             </Grid>
                             <TextBlock x:Name="Lock" DockPanel.Dock="Right" Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="{l:T 'Protected (DRM): needs a license from your provider'}">
@@ -157,7 +191,7 @@
                                                FontSize="11" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed" />
                                     <TextBlock x:Name="Number" DockPanel.Dock="Left" Text="{Binding Number}" MaxWidth="48" Margin="0,0,6,0"
                                                Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="ChannelName" Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="ChannelName" Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
                                 </DockPanel>
                                 <StackPanel x:Name="NowRow">
                                     <TextBlock x:Name="NowTitle" Text="{Binding Now.Title}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
@@ -183,6 +217,7 @@
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Source, ElementName=Picture}" Value="{x:Null}">
                                 <Setter TargetName="Initials" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Plate" Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Number}" Value="{x:Null}">
                                 <Setter TargetName="Number" Property="Visibility" Value="Collapsed" />
@@ -201,14 +236,22 @@
                                 <Setter TargetName="Star" Property="ToolTip" Value="{l:T 'Remove from favourites'}" />
                                 <Setter TargetName="Star" Property="AutomationProperties.Name" Value="{l:T 'Remove from favourites'}" />
                             </DataTrigger>
-                            <!-- Only the plain text colour is readable on the accent tint. -->
+                            <!-- Only the plain text colour is readable on the accent tint (highlight text in high contrast). -->
                             <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                <Setter TargetName="Initials" Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Setter TargetName="Lock" Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Setter TargetName="NowTitle" Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource TextBrush}" />
-                                <Setter TargetName="Star" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                <Setter TargetName="Initials" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                                <Setter TargetName="ChannelName" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                                <Setter TargetName="PlayingMark" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+
+                                <Setter TargetName="Lock" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+
+                                <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+
+                                <Setter TargetName="NowTitle" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+
+                                <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource SelectedTextBrush}" />
+
+                                <Setter TargetName="Star" Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+
                                 <Setter TargetName="Star" Property="Visibility" Value="Visible" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding CanMark}" Value="False">
@@ -249,8 +292,23 @@
                                             MouseDoubleClick="OnPosterDoubleClick" GotKeyboardFocus="OnPosterClick"
                                             ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
                                         <StackPanel>
-                                            <Image Height="150" Stretch="Uniform" controls:Logo.Width="110" controls:Logo.Url="{Binding Logo}"
-                                                   Visibility="{Binding DataContext.PosterImages, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Visible}}" />
+                                            <Grid Height="150" Visibility="{Binding DataContext.PosterImages, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Visible}}">
+                                                <Border Background="{DynamicResource HoverBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="4">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Source, ElementName=Poster}" Value="{x:Null}">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding Initials}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image x:Name="Poster" Stretch="Uniform" controls:Logo.Width="110" controls:Logo.Url="{Binding Logo}" />
+                                            </Grid>
                                             <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" Height="34" Margin="0,2,0,0" />
                                         </StackPanel>
@@ -261,6 +319,39 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            <StackPanel x:Name="FailedPanel" VerticalAlignment="Center" Margin="12,0">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding SelectedPlaylist, Converter={StaticResource NotNull}}" Value="True" />
+                                    <Condition Binding="{Binding SelectedPlaylist.Refreshed}" Value="{x:Null}" />
+                                    <Condition Binding="{Binding Channels.Count}" Value="0" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                           controls:Live.Text="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <!-- Not while it is loading: the message says so, and there is nothing to try again yet. -->
+                <StackPanel>
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <Button Content="{l:T 'Try again'}" Style="{DynamicResource AccentButtonStyle}" Click="OnRefresh" HorizontalAlignment="Center" Margin="0,12,0,0" />
+                </StackPanel>
+                <Button Content="{l:T 'Edit playlist'}" Click="OnEdit" HorizontalAlignment="Center" Margin="0,8,0,0" />
+            </StackPanel>
             <StackPanel VerticalAlignment="Center" Margin="12,0" Visibility="{Binding NoPlaylists, Converter={StaticResource Visible}}">
                 <TextBlock Text="{l:T 'QuackTV has no channels. Add the playlist or login from your provider.'}" TextWrapping="Wrap" TextAlignment="Center" />
                 <Button Content="{l:T 'Add playlist'}" Style="{DynamicResource AccentButtonStyle}" Click="OnAdd" HorizontalAlignment="Center" Margin="0,12,0,0" />

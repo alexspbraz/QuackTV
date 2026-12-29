@@ -1,4 +1,5 @@
 using QuackTV.Core.Localization;
+using QuackTV.Core.Net;
 using SharpCompress.Compressors.Xz;
 using System.Globalization;
 using System.IO.Compression;
@@ -16,9 +17,9 @@ public sealed record Programme(string Channel, long Start, long Stop, string Tit
 public static class XmltvReader
 {
     private const long DefaultMaxBytes = 2L * 1024 * 1024 * 1024;
-    private const long MaxElementBytes = 16L * 1024 * 1024; // each one is held in memory whole
     private const int MaxText = 8 * 1024;
     private const int MaxNames = 8, MaxName = 500;
+    private const int MaxDepth = 64; // real guides need 3
     // Every guide channel is in memory at once while they are matched. A small compressed file can hold any number.
     public const int MaxChannels = 100_000;
     private const int MaxChannelText = 8 * 1024 * 1024;
@@ -37,7 +38,7 @@ public static class XmltvReader
             IgnoreComments = true,
             IgnoreWhitespace = true,
         };
-        var limited = new LimitedStream(Decompress(input), maxBytes);
+        var limited = new LimitedStream(Decompress(input), maxBytes, L.T("The guide is too large."));
         using var xml = XmlReader.Create(limited, settings);
         xml.MoveToContent();
         if (xml.NodeType != XmlNodeType.Element || xml.LocalName != "tv")
@@ -50,6 +51,7 @@ public static class XmltvReader
             if (xml.NodeType == XmlNodeType.Element && xml.LocalName is "channel" or "programme")
             {
                 var element = (XElement)XNode.ReadFrom(xml); // moves past the element
+                CheckDepth(element);
                 object? item = element.Name.LocalName == "channel" ? Channel(element) : ProgrammeFrom(element);
                 if (item is EpgChannel c ? Fits(c.Id, c.Names.Sum(n => n.Length)) : item is Programme p && Fits(p.Channel, 0)) yield return item;
             }
@@ -65,6 +67,25 @@ public static class XmltvReader
             room -= size;
             ids.Add(id);
             return true;
+        }
+    }
+
+    // XElement.Value goes one call deeper for each level, and .NET cannot catch a full stack.
+    private static void CheckDepth(XElement element)
+    {
+        var depth = 0;
+        XNode node = element;
+        while (true)
+        {
+            if (node is XElement { FirstNode: { } child })
+            {
+                if (++depth > MaxDepth) throw new InvalidDataException(L.T("This is not an XMLTV guide."));
+                node = child;
+                continue;
+            }
+            while (node != element && node.NextNode is null) (node, depth) = (node.Parent!, depth - 1);
+            if (node == element) return;
+            node = node.NextNode!;
         }
     }
 
@@ -195,37 +216,6 @@ public static class XmltvReader
                 if ((next & 0x80) == 0) break;
             }
             return value;
-        }
-    }
-
-    /// <summary>Fails once more than the limit has been read, in all or for one element, which also stops decompression bombs.</summary>
-    private sealed class LimitedStream(Stream inner, long limit) : Stream
-    {
-        private long _total, _elementStart;
-
-        public void NextElement() => _elementStart = _total;
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            var read = inner.Read(buffer, offset, count);
-            if ((_total += read) > limit || _total - _elementStart > MaxElementBytes) throw new InvalidDataException(L.T("The guide is too large."));
-            return read;
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) inner.Dispose();
-            base.Dispose(disposing);
         }
     }
 }

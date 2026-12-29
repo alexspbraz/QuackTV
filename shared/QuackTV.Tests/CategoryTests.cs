@@ -36,6 +36,20 @@ public sealed class CategoryTests : IDisposable
 
     private ChannelRow Row(string name) => _library.Channels(_id, ChannelFilter.All, null).Single(c => c.Name == name);
 
+    [Fact]
+    public void Sorts_entries_the_way_the_Android_app_does()
+    {
+        foreach (var c in SharedData.Read("kinds.json").EnumerateArray())
+        {
+            string? Text(string name) => c.TryGetProperty(name, out var v) ? v.ToString().ToLowerInvariant() : null;
+            var attributes = string.Concat(new[] { ("tvg-type", "tvgType"), ("type", "type"), ("radio", "radio"), ("media", "media"), ("group-title", "group") }
+                .Where(a => Text(a.Item2) is not null).Select(a => $" {a.Item1}=\"{Text(a.Item2)}\""));
+            var text = $"#EXTINF:{Text("duration") ?? "-1"}{attributes},A\n{c.GetProperty("url").GetString()}\n";
+            var kind = new M3uParser(UrlSource.RemotePlaylist, new Uri("http://h/l.m3u")).Parse(new MemoryStream(Encoding.UTF8.GetBytes(text))).Single().Kind;
+            Assert.True(Text("kind") == kind.ToString().ToLowerInvariant(), $"{kind}: {c}");
+        }
+    }
+
     [Theory]
     [InlineData("-1", "", "http://h/live/u/p/1.ts", false)]
     [InlineData("-1", "", "http://h/stream.m3u8", false)]
@@ -203,5 +217,5 @@ public sealed class CategoryTests : IDisposable
     [InlineData("http://h/movie/u/p/1", false, false)] // a film that ended is not started again
     [InlineData("http://h/movie/u/p/1", true, true)]
     public void A_recording_is_only_retried_when_it_breaks(string url, bool failed, bool expected) =>
-        Assert.Equal(expected, ReconnectPolicy.Applies(url, failed, vod: true));
+        Assert.Equal(expected, ReconnectPolicy.Applies(url, failed, ChannelKind.Vod));
 }

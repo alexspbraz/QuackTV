@@ -29,6 +29,12 @@ public class ViewLoadTests
             new QuackTV.Core.Epg.EpgService(library, http, Path.GetTempPath()), _ => { });
     }
 
+    private static void Settle(UIElement element)
+    {
+        element.Measure(new Size(900, 600));
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+    }
+
     [Fact]
     public void Every_view_builds_with_the_application_resources()
     {
@@ -82,6 +88,42 @@ public class ViewLoadTests
                 var buffer = (ComboBox)new SettingsWindow(new QuackTV.Core.Settings.AppSettings { BufferSeconds = 20 }, Paths(), player, null).FindName("BufferBox");
                 Assert.Equal(("20", 4), (buffer.SelectedValue, buffer.SelectedIndex));
                 Assert.NotNull(app.TryFindResource("AccentButtonStyle")); // looked up by name, so a miss would go unnoticed
+                // Templates are only checked (trigger targets, resources) once something is built from them.
+                var panel = new LibraryPanel();
+                foreach (var list in new[] { "FilterList", "ChannelList", "PosterList" })
+                    Assert.NotNull(((ListBox)panel.FindName(list)).ItemTemplate.LoadContent());
+                Assert.NotNull(((ListBox)windows[7].FindName("Results")).ItemTemplate.LoadContent());
+                Assert.NotNull(((ListBox)new GuidePanel().FindName("Programmes")).ItemTemplate.LoadContent());
+                Assert.Equal(11, new ResourceDictionary { Source = new Uri("pack://application:,,,/QuackTV;component/Themes/HighContrast.xaml") }.Count);
+                // A playlist that never loaded says so, with a way to fix it.
+                var failed = Model();
+                failed.SaveAsync(null, "Gone", Path.Combine(Path.GetTempPath(), "quacktv-none.m3u"), 0).GetAwaiter().GetResult();
+                var shown = (StackPanel)panel.FindName("FailedPanel");
+                panel.DataContext = failed;
+                Settle(panel);
+                Assert.Equal(Visibility.Visible, shown.Visibility);
+                panel.DataContext = Model();
+                Settle(panel);
+                Assert.Equal(Visibility.Collapsed, shown.Visibility);
+                // The main window, and what it shows in place of a picture that failed.
+                var library = new Library(Path.Combine(Path.GetTempPath(), $"quacktv-view-{Guid.NewGuid():N}.db"));
+                var http = new System.Net.Http.HttpClient();
+                var main = new MainWindow(library, new QuackTV.Core.Playlists.PlaylistService(library, http, Path.GetTempPath()),
+                    new QuackTV.Core.Epg.EpgService(library, http, Path.GetTempPath()), new QuackTV.Core.Settings.AppSettings(), Paths(), null);
+                var broken = new QuackTV.Core.ViewModels.PlayerViewModel(() => throw new InvalidOperationException("no engine"), new QuackTV.Core.Settings.AppSettings(), () => { }, () => { });
+                main.DataContext = broken;
+                var notice = (Border)main.FindName("Notice");
+                Settle((UIElement)main.Content);
+                Assert.Equal(Visibility.Collapsed, notice.Visibility);
+                broken.OpenAddress("http://127.0.0.1:1/a");
+                Settle((UIElement)main.Content);
+                Assert.Equal(Visibility.Visible, notice.Visibility);
+                var retry = ((StackPanel)((ScrollViewer)notice.Child).Content).Children.OfType<Button>().Single();
+                Assert.Equal((Visibility.Visible, broken.PlayPause), (retry.Visibility, retry.Command));
+                // Nothing selected in the guide: a screen reader must not be told about it in WPF's words.
+                var spoken = ((StackPanel)((ScrollViewer)((DockPanel)((DockPanel)windows[7].Content).Children[1]).Children[1]).Content).Children[0];
+                Settle((UIElement)windows[7].Content);
+                Assert.DoesNotContain("UnsetValue", QuackTV.App.Controls.Live.GetText(spoken) + System.Windows.Automation.AutomationProperties.GetName(spoken));
                 var search = (TextBox)windows[2].FindName("SearchBox");
                 search.Text = "bet";
                 Assert.Single(((ListBox)windows[2].FindName("Channels")).Items);

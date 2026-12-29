@@ -57,7 +57,7 @@ public sealed class TimelineHeader : TimelineElement
         for (var time = ViewStart; time < ViewStart + TimelineViewModel.Span; time += TimeSpan.FromMinutes(30))
         {
             var x = X(time);
-            dc.DrawRectangle(Theme("HoverBrush"), null, new Rect(x, 0, 1, ActualHeight));
+            dc.DrawRectangle(Theme("DividerBrush"), null, new Rect(x, 0, 1, ActualHeight));
             DrawText(dc, time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture), Theme("MutedTextBrush"), x + 6, 4, 80);
         }
     }
@@ -86,7 +86,7 @@ public sealed class TimelineRow : TimelineElement
         var end = ViewStart + TimelineViewModel.Span;
         var now = Model.Now;
         var any = false;
-        var titles = new List<(string Text, Rect Box, bool OnAir)>();
+        var titles = new List<(string Text, Rect Box, bool OnAir, bool Inverted)>();
 
         foreach (var programme in Model.Programmes(row.Key))
         {
@@ -99,17 +99,19 @@ public sealed class TimelineRow : TimelineElement
             var onAir = programme.Start <= now && programme.Stop > now;
             var chosen = IsCurrentRow && Selected?.Start == programme.Start;
             var box = new Rect(left + 1, 1, width, ActualHeight - 2);
-            dc.DrawRoundedRectangle(Theme("HoverBrush"), chosen ? new Pen(Theme("AccentBrush"), 2) : null, box, 4, 4);
+            // In high contrast the row is already the highlight colour, so an outline in it would not show.
+            var inverted = chosen && SystemParameters.HighContrast;
+            dc.DrawRoundedRectangle(Theme(inverted ? "TextBrush" : "ProgrammeBrush"), chosen ? new Pen(Theme("AccentBrush"), 2) : new Pen(Theme("DividerBrush"), 1), box, 4, 4);
             if (onAir) // the part already shown
-                dc.DrawRectangle(Theme("AccentBrush"), null,
+                dc.DrawRectangle(Theme(inverted ? "WindowBrush" : "AccentBrush"), null,
                     new Rect(box.Left + 2, box.Bottom - 4, Math.Max(0, Math.Min(box.Width - 4, X(now) - box.Left)), 2));
-            titles.Add((programme.Title, box, onAir));
+            titles.Add((programme.Title, box, onAir, inverted));
         }
 
         DrawNowLine(dc); // over the boxes, under the titles
-        foreach (var (text, box, onAir) in titles)
-            DrawText(dc, text, Theme("TextBrush"), box.Left + 6, (ActualHeight - 16) / 2, box.Width - 10, onAir);
-        if (!any) DrawText(dc, L.T("No guide"), Theme("MutedTextBrush"), 6, (ActualHeight - 16) / 2, ActualWidth - 10);
+        foreach (var (text, box, onAir, inverted) in titles)
+            DrawText(dc, text, Theme(inverted ? "WindowBrush" : "TextBrush"), box.Left + 6, (ActualHeight - 16) / 2, box.Width - 10, onAir);
+        if (!any) DrawText(dc, L.T("No guide"), Theme(IsCurrentRow ? "SelectedTextBrush" : "MutedTextBrush"), 6, (ActualHeight - 16) / 2, ActualWidth - 10);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

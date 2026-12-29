@@ -4,6 +4,7 @@ import app.quacktv.core.DrmSettings
 
 import app.quacktv.tr
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -25,11 +26,13 @@ import app.quacktv.core.UrlPolicy
 import app.quacktv.core.UrlSource
 import app.quacktv.core.Xmltv
 import app.quacktv.core.batches
+import app.quacktv.core.episodeOf
 import app.quacktv.core.fold
 import app.quacktv.core.hex16
 import app.quacktv.core.splitGuides
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -88,8 +91,11 @@ private class Download(val notModified: Boolean, val finalAddress: String?, val 
 
 data class ImportResult(val channels: Int, val rejected: Int)
 
-/** [programmes] is null when no guide had anything new; [failed] names guides by position and host, never by address. */
-data class GuideResult(val programmes: Int?, val failed: List<String>)
+/**
+ * [programmes] is null when no guide had anything new; [failed] names guides by position and host, never by address, and
+ * so does [cut]: those with an error in the file, of which the part before it is used.
+ */
+data class GuideResult(val programmes: Int?, val failed: List<String>, val cut: List<String> = emptyList())
 
 enum class Filter { ALL, FAVOURITES, RECENT, HIDDEN, GROUP }
 
@@ -122,7 +128,7 @@ data class ChannelQuery(
     val inIdOrder get() = !byName && !grouped && show == null && filter != Filter.FAVOURITES && filter != Filter.RECENT
 }
 
-private const val COLUMNS = """c.playlistId, c.`key`, c.grp, c.logo, c.number, c.shift,
+private const val COLUMNS = """c.playlistId, c.`key`, c.grp, c.logo, ABS(c.number) AS number, c.shift,
     f.`key` IS NOT NULL AS favourite, (h.`key` IS NOT NULL OR g.grp IS NOT NULL) AS hidden, m.xmltvId AS epgId, c.kind AS kind,
     c.series, c.showId, c.season"""
 private const val ROW = "SELECT c.id, c.name, $COLUMNS, c.url = '' AS show"
@@ -212,6 +218,8 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
     val dao = db.dao()
     // A server that sends a little now and then would never time out, and would hold [lock] for good. Not for the player.
     private val http = http.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
+    /** Told after a playlist was read again, which gives its channels new ids. */
+    var onImported: suspend (playlistId: Long) -> Unit = {}
     // One import at a time: two refreshes of the same list must not interleave.
     private val lock = Mutex()
 
@@ -274,7 +282,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
             } else {
                 openLocal(source).use { importM3u(id, it, UrlSource.LOCAL_PLAYLIST, null, progress) }
             }
-        }?.also { matchGuide(id) }
+        }?.also {
+            onImported(id)
+            matchGuide(id)
+        }
     }
 
     private suspend fun importM3u(id: Long, input: InputStream, source: UrlSource, base: String?, progress: (Int) -> Unit): ImportResult {
@@ -307,7 +318,8 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
                 } catch (_: PlaylistException) {
                     null
                 }
-                old to fresh
+                // An empty answer is a fault: these episodes are in use, so the stored ones stay.
+                old to fresh?.takeIf { it.length() > 0 }
             }
             val liveNames = liveGroups.inputStream().use(XtreamReader::categories)
             val filmNames = filmGroups.inputStream().use(XtreamReader::categories)
@@ -375,7 +387,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
         id: Long, entries: Sequence<ChannelEntry>, guide: () -> String?, progress: (Int) -> Unit, extra: suspend () -> Unit = {},
     ): Int {
         var count = 0
-        db.withTransaction {
+        // One show whatever the capitals and accents: the spelling met first. The cap is against hostile lists.
+        val shows = HashMap<String, String>()
+        fun show(name: String) = if (shows.size < 100_000) shows.getOrPut(fold(name)) { name } else shows[fold(name)] ?: name
+        try { db.withTransaction {
             dao.deleteChannels(id)
             val digest = MessageDigest.getInstance("SHA-256")
             for (batch in entries.batches(2000, size = ChannelEntry::textLength)) {
@@ -388,9 +403,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
                             key = c.key ?: hex16(digest.digest("${c.tvgId ?: ""}\n${c.url}".toByteArray())),
                             name = c.name, search = fold(c.name), grp = c.group ?: "", url = c.url, tvgId = c.tvgId,
                             tvgName = c.tvgName, logo = c.logo?.takeIf(UrlPolicy::isRemote),
-                            number = c.channelNumber?.toIntOrNull() ?: count, shift = c.shift,
+                            number = c.channelNumber?.toIntOrNull()?.takeIf { it > 0 } ?: -count, shift = c.shift,
                             userAgent = c.userAgent, referrer = c.referrer, headers = c.headers, kind = c.kind,
-                            series = c.series, season = c.season, episode = c.episode, showId = c.showId,
+                            series = c.series?.let { if (c.showId == null) show(it) else it },
+                            season = c.season, episode = c.episode, showId = c.showId,
                         )
                     },
                 )
@@ -401,6 +417,8 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
             applyEdits(id)
             val playlist = dao.playlist(id) ?: return@withTransaction
             dao.update(playlist.copy(refreshed = now(), epgUrl = guide()?.let(Vault::seal)))
+        } } catch (_: SQLiteConstraintException) {
+            throw PlaylistException(tr("That playlist no longer exists.")) // removed during the download
         }
         return count
     }
@@ -428,12 +446,14 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
             // shortcut: if only the order of a playlist's own url-tvg changes, the gaps fill at the next new download.
             var fresh = force
             val failed = ArrayList<String>()
+            val cut = ArrayList<String>()
             var error: Exception? = null
             for ((n, source) in sources.withIndex()) {
                 val key = keys[n]
+                fun label() = source.toHttpUrlOrNull()?.host.let { if (it == null) "${n + 1}" else "${n + 1} ($it)" }
                 try {
                     val old = if (fresh) null else dao.guideValidators(id, key)
-                    loadGuide(id, source, key, old, programmed, listed)?.let {
+                    loadGuide(id, source, key, old, programmed, listed) { cut.add(label()) }?.let {
                         stored = (stored ?: 0) + it
                         fresh = true
                         changed = true
@@ -442,8 +462,7 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
                     throw e
                 } catch (e: Exception) {
                     error = error ?: e
-                    val host = source.toHttpUrlOrNull()?.host
-                    failed.add(if (host == null) "${n + 1}" else "${n + 1} ($host)")
+                    failed.add(label())
                 }
                 // Whether new, unchanged or kept from before, it gives way to the guides ahead of it.
                 val mine = dao.airingIds(id, key)
@@ -453,6 +472,7 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
                 programmed.addAll(mine)
                 listed.addAll(names)
             }
+            if (dao.playlist(id) == null) throw PlaylistException(tr("That playlist no longer exists."))
             if (failed.size == sources.size) {
                 // One guide: its own reason. Several: which ones.
                 val reason = (error as? PlaylistException)?.takeIf { sources.size == 1 }
@@ -461,9 +481,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
             // Addresses no longer in the list.
             db.withTransaction {
                 if (dao.deleteOtherAirings(id, keys) + dao.deleteOtherGuideChannels(id, keys) > 0) changed = true
-                dao.playlist(id)?.let { dao.update(it.copy(epgUpdated = now())) }
+                // With one missing, a quarter of the usual wait: the others need not be downloaded at every start.
+                dao.playlist(id)?.let { dao.update(it.copy(epgUpdated = now() - if (failed.isEmpty()) 0 else it.epgHours * 2700L)) }
             }
-            GuideResult(stored, failed)
+            GuideResult(stored, failed, cut)
         }
         if (changed) matchGuide(id)
         result
@@ -474,35 +495,42 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
 
     /** @return how many programmes were stored, or null when the server says nothing changed. */
     private suspend fun loadGuide(
-        id: Long, source: String, key: String, old: GuideSource?, programmed: Set<String>, listed: Set<String>,
+        id: Long, source: String, key: String, old: GuideSource?, programmed: Set<String>, listed: Set<String>, cutShort: () -> Unit,
     ): Int? {
         if (!UrlPolicy.isRemote(source)) {
-            return openLocal(source).use { importGuide(id, key, it, null, null, programmed, listed) }
+            return openLocal(source).use { importGuide(id, key, it, null, null, programmed, listed, cutShort) }
         }
         return withTemp { temp ->
             val download = fetch(source, temp, 1024L * 1024 * 1024, old?.etag, old?.modified)
             if (download.notModified) null
-            else temp.inputStream().use { importGuide(id, key, it, download.etag, download.modified, programmed, listed) }
+            else temp.inputStream().use { importGuide(id, key, it, download.etag, download.modified, programmed, listed, cutShort) }
         }
     }
 
+    /**
+     * Batch by batch under a source of its own ("+"), which nothing shows, then swapped in at once: a guide takes
+     * minutes on a slow box, and whatever else is to be saved must not wait for it.
+     * [cutShort]: told when an error in the file ended it early and what came before is used. When the stored guide holds
+     * as much, the error is thrown and that guide stays. The same rule as the desktop app.
+     */
     private suspend fun importGuide(
-        id: Long, key: String, input: InputStream, etag: String?, modified: String?, programmed: Set<String>, listed: Set<String>,
+        id: Long, key: String, input: InputStream, etag: String?, modified: String?, programmed: Set<String>, listed: Set<String>, cutShort: () -> Unit,
     ): Int {
         val from = now() - 86_400
         val to = now() + 7 * 86_400
         var count = 0
         var current = 0
-        db.withTransaction {
-            dao.deleteAirings(id, key)
-            dao.deleteGuideChannels(id, key)
-            for (batch in Xmltv.read(input).batches(2000, size = EpgItem::textLength)) {
+        val staged = "+$key"
+        var broken: Exception? = null
+        val channels = ArrayList<GuideChannel>() // [Xmltv] limits how many, and they are matched in memory anyway
+        dao.deleteAirings(id, staged) // left by an import that was killed
+        try {
+            for (batch in Xmltv.readUntilError(input) { broken = it }.batches(2000, size = EpgItem::textLength)) {
                 kotlin.coroutines.coroutineContext.ensureActive()
-                val channels = ArrayList<GuideChannel>()
                 val airings = ArrayList<Airing>()
                 for (item in batch) when (item) {
                     is EpgChannel -> if (item.id !in listed) {
-                        channels.add(GuideChannel(id, item.id, item.names.joinToString("\n"), item.icon, key))
+                        channels.add(GuideChannel(id, item.id, item.names.joinToString("\n"), null, key))
                     }
                     is Programme -> if (item.start < to && (if (item.stop == 0L) item.start else item.stop) > from) {
                         current++
@@ -511,18 +539,29 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
                             Airing(
                                 playlistId = id, channel = item.channel, start = item.start, stop = item.stop,
                                 title = item.title, search = fold(item.title), subTitle = item.subTitle,
-                                description = item.description, category = item.category, episode = item.episode, source = key,
+                                description = item.description, category = item.category, episode = item.episode, source = staged,
                             ),
                         )
                         count++
                     }
                 }
-                dao.insertGuideChannels(channels)
                 dao.insertAirings(airings)
             }
+            broken?.let { if (count <= dao.airingCount(id, key, from)) throw it }
             if (current == 0) throw PlaylistException(tr("The guide has no programmes for the coming days."))
             dao.fillStops(id)
-            dao.insert(GuideSource(id, key, etag, modified))
+            db.withTransaction {
+                dao.deleteAirings(id, key)
+                dao.deleteGuideChannels(id, key)
+                channels.chunked(2000).forEach { dao.insertGuideChannels(it) }
+                dao.moveAirings(id, staged, key)
+                // Without them a mended guide is not taken for an unchanged one.
+                dao.insert(if (broken == null) GuideSource(id, key, etag, modified) else GuideSource(id, key, null, null))
+            }
+            if (broken != null) cutShort()
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { runCatching { dao.deleteAirings(id, staged) } }
+            throw e
         }
         return count
     }
@@ -569,7 +608,20 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
         dao.clearApplied(playlistId)
         dao.applyGroupEdits(playlistId)
         dao.applyChannelEdits(playlistId)
+        // What was moved among the films may be episodes, as in the desktop app.
+        var rows = dao.movedToFilms(playlistId, 0, 2000)
+        if (rows.isEmpty()) return
+        val shows = dao.seriesNames(playlistId).associateByTo(HashMap(), ::fold)
+        while (rows.isNotEmpty()) {
+            for (row in rows) episodeOf(row.name)?.let { dao.setEpisode(row.id, shows.getOrPut(fold(it.show)) { it.show }, it.season, it.episode) }
+            rows = dao.movedToFilms(playlistId, rows.last().id, 2000)
+        }
     }
+
+    /** The id a channel has since the last refresh. Its key can change with its address; its name then finds it. */
+    suspend fun idNow(channel: Channel): Long? = dao.channelId(channel.playlistId, channel.key)
+        ?: dao.channelRows(rowsSql(ChannelQuery(channel.playlistId, search = channel.name, kind = channel.kind, playable = true)))
+            .firstOrNull { it.name == channel.name }?.id
 
     private suspend fun edit(playlistId: Long, change: suspend () -> Unit) = db.withTransaction {
         change()
@@ -661,11 +713,13 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
     suspend fun setGroupHidden(playlistId: Long, group: String, on: Boolean) =
         if (on) dao.insert(HiddenGroup(playlistId, group)) else dao.unhideGroup(playlistId, group)
 
-    suspend fun searchGuide(playlistId: Long, text: String): List<SearchHit> {
+    /** [offsetHours] is the user's guide time correction, in the times found too. */
+    suspend fun searchGuide(playlistId: Long, text: String, offsetHours: Int = 0): List<SearchHit> {
         val term = fold(text.trim())
         if (term.length < 2) return emptyList()
         val pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        return dao.searchAirings(playlistId, pattern, now())
+        val shift = offsetHours * 3600L
+        return dao.searchAirings(playlistId, pattern, now() - shift).map { it.copy(start = it.start + shift, stop = it.stop + shift) }
     }
 
     /** Refreshes whatever is due. Failures are logged and left for the next round. */
@@ -678,7 +732,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
             val current = dao.playlist(p.id) ?: continue
             if (guideDue(current) && guideSources(current).isNotEmpty()) {
                 runCatching { loadGuides(p.id, false, true) }
-                    .onSuccess { r -> if (r != null && r.failed.isNotEmpty()) log("guides not loaded: ${r.failed.joinToString()}") }
+                    .onSuccess { r ->
+                        if (r != null && r.failed.isNotEmpty()) log("guides not loaded: ${r.failed.joinToString()}")
+                        if (r != null && r.cut.isNotEmpty()) log("guides with an error, partly read: ${r.cut.joinToString()}")
+                    }
                     .onFailure { log("guide refresh failed: ${it.message}") }
             }
         }
@@ -709,7 +766,10 @@ class Repository(private val context: Context, val db: AppDb, http: OkHttpClient
         if (etag != null) request.header("If-None-Match", etag)
         if (modified != null) request.header("If-Modified-Since", modified)
         try {
-            http.newCall(request.build()).execute().use { response ->
+            val call = http.newCall(request.build())
+            // Lists and guides can be hundreds of megabytes on a slow line.
+            if (maxBytes > 100L * 1024 * 1024) call.timeout().timeout(30, TimeUnit.MINUTES)
+            call.execute().use { response ->
                 if (response.code == 304) return Download(true, null)
                 if (!response.isSuccessful) throw PlaylistException(tr("The server answered with error %s.", response.code))
                 response.body.byteStream().use { input ->

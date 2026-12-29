@@ -64,27 +64,27 @@ object Kind {
 }
 
 private val videoFiles = listOf(".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".webm")
-private val audioFiles = listOf(".mp3", ".aac", ".m4a", ".ogg", ".opus", ".flac")
+private val audioFiles = listOf(".mp3", ".aac", ".m4a", ".ogg", ".opus", ".flac", ".wma")
 private val audioGroup = Regex("""\b(radios?|music|musica)\b""")
 
 /**
- * M3U has no standard way to say what an entry is, so, in order: the list's own tvg-type or radio="true", the
- * /movie/ and /series/ addresses panels use, an audio file or a radio/music category, a video file extension.
+ * M3U has no standard way to say what an entry is, so, in order: the list's own tvg-type (or type), radio="true" or
+ * media="true", the /movie/ and /series/ addresses panels use, an audio file or a radio/music category, and last a
+ * length ([timed]) or a video file extension. The cases both apps agree on are in shared/testdata/kinds.json.
  * shortcut: a live stream served as .flv or .mpg counts as VOD, and a music TV category counts as music.
  */
-fun kindOf(url: String, type: String? = null, group: String? = null, radio: Boolean = false): Int {
+fun kindOf(url: String, type: String? = null, group: String? = null, radio: Boolean = false, media: Boolean = false, timed: Boolean = false): Int {
     when (type?.lowercase()) {
         "movie", "movies", "series", "vod" -> return Kind.VOD
         "radio", "music", "audio" -> return Kind.RADIO
         "live" -> return Kind.LIVE
     }
     if (radio) return Kind.RADIO
-    val web = url.startsWith("http", true) || url.startsWith("file:", true) || url.startsWith("content:", true)
     val path = url.substringBefore('?').substringBefore('#').lowercase()
-    if (web && ("/movie/" in path || "/series/" in path)) return Kind.VOD
-    if (web && audioFiles.any(path::endsWith)) return Kind.RADIO
+    if (media || "/movie/" in path || "/series/" in path) return Kind.VOD
+    if (audioFiles.any(path::endsWith)) return Kind.RADIO
     if (group != null && audioGroup.containsMatchIn(fold(group))) return Kind.RADIO
-    return if (web && videoFiles.any(path::endsWith)) Kind.VOD else Kind.LIVE
+    return if (timed || videoFiles.any(path::endsWith)) Kind.VOD else Kind.LIVE
 }
 
 open class PlaylistException(message: String) : Exception(message)
@@ -105,6 +105,8 @@ class M3uParser(private val source: UrlSource, private val baseAddress: String? 
         val headers = sortedMapOf<String, String>()
         var title = ""
         var hasInfo = false
+        /** In seconds; -1 or 0 for a live stream. */
+        var duration = 0.0
         var group: String? = null
         var userAgent: String? = null
         var referrer: String? = null
@@ -169,7 +171,10 @@ class M3uParser(private val source: UrlSource, private val baseAddress: String? 
         val a = pending.attributes
         fun value(key: String) = a[key]?.trim()?.takeIf { it.isNotEmpty() }
         val name = pending.title.ifEmpty { value("tvg-name") ?: nameFromUrl(url) }
-        val kind = kindOf(url, value("tvg-type"), value("group-title") ?: pending.group, value("radio").toBoolean())
+        val kind = kindOf(
+            url, value("tvg-type") ?: value("type"), value("group-title") ?: pending.group, value("radio").toBoolean(),
+            media = value("media").toBoolean(), timed = pending.duration > 0,
+        )
         // Live and radio entries are never grouped.
         val show = if (kind == Kind.VOD) episodeOf(name) else null
         return ChannelEntry(
@@ -196,7 +201,8 @@ class M3uParser(private val source: UrlSource, private val baseAddress: String? 
     /** "-1 key="value" key=value,Title". Tolerates unclosed quotes and stray tokens. */
     private fun parseAttributes(s: String, into: Pending) {
         var i = 0
-        while (i < s.length && s[i] != ',' && !s[i].isWhitespace()) i++ // duration
+        while (i < s.length && s[i] != ',' && !s[i].isWhitespace()) i++
+        into.duration = s.substring(0, i).toDoubleOrNull() ?: 0.0
         while (i < s.length) {
             if (s[i].isWhitespace()) { i++; continue }
             if (s[i] == ',') { into.title = s.substring(i + 1).trim(); return }

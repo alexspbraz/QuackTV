@@ -43,9 +43,9 @@ for name, codec in MEDIA.items():
 if not (out / "radio.mp3").exists():
     subprocess.run(["ffmpeg", "-loglevel", "error", *SRC[4:], "-t", "60", "-c:a", "libmp3lame", str(out / "radio.mp3")], check=True)
 
-# Long enough to try resuming in (a resume point needs 10 s watched and more than 30 s left).
+# Long enough to try resuming in (a resume point needs a film of 2 minutes, 30 s watched and more than a minute left).
 if not (out / "film.mp4").exists():
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-stream_loop", "5", "-i", str(out / "h264.mp4"), "-c", "copy", str(out / "film.mp4")], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-stream_loop", "8", "-i", str(out / "h264.mp4"), "-c", "copy", str(out / "film.mp4")], check=True)
 
 base = f"http://{args.host}"
 channels = [("live", "HLS live", f"{base}/hls/live.m3u8", "Live")]

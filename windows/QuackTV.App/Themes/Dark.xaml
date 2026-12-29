@@ -8,4 +8,10 @@
     <SolidColorBrush x:Key="MutedTextBrush" Color="#A0A5B1" />
     <SolidColorBrush x:Key="AccentBrush" Color="#FFC83D" />
     <SolidColorBrush x:Key="ErrorBrush" Color="#FF8A80" />
+    <!-- Text on a selected list row. -->
+    <SolidColorBrush x:Key="SelectedTextBrush" Color="#F2F3F5" />
+    <!-- Programme boxes in the guide timeline. -->
+    <SolidColorBrush x:Key="ProgrammeBrush" Color="#2A2D35" />
+    <!-- Behind channel logos: dark ones would vanish on the dark theme. -->
+    <SolidColorBrush x:Key="LogoPlateBrush" Color="#8A909C" />
 </ResourceDictionary>

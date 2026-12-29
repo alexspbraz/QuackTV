@@ -10,6 +10,7 @@ import app.quacktv.data.AppDb
 import app.quacktv.data.Channel
 import app.quacktv.data.ChannelQuery
 import app.quacktv.data.EpgMap
+import app.quacktv.data.GuideResult
 import app.quacktv.data.Hidden
 import app.quacktv.data.HiddenGroup
 import app.quacktv.data.Repository
@@ -132,6 +133,19 @@ class GuideListTest {
         assertEquals(listOf("two"), titles(id, "a"))
     }
 
+    @Test fun aGuideWithAnErrorIsUsedUpToItUnlessTheStoredOneHoldsAsMuch() = runBlocking {
+        pages["/1"] = guide("cut", "a", "b").removeSuffix("</tv>") + "<broken"
+        val id = repo.addPlaylist("t", "content://none/list", 24, address("/1"))
+        assertEquals(GuideResult(2, emptyList(), listOf("1 (127.0.0.1)")), repo.refreshGuide(id))
+        assertEquals(listOf("cut"), titles(id, "b"))
+        // Asked for again without a tag, so a mended one would be read.
+        db.query("SELECT COUNT(*) FROM guide_source WHERE etag IS NOT NULL", null).use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+
+        pages["/1"] = guide("less", "a").removeSuffix("</tv>") + "<broken"
+        assertTrue(runCatching { repo.refreshGuide(id) }.isFailure)
+        assertEquals(listOf("cut"), titles(id, "a"))
+    }
+
     /** Public guides cover far more channels than a playlist has: each of their programmes used to read every channel. */
     @Test fun searchIsQuickWhenMostGuideChannelsAreNotInThePlaylist() = runBlocking {
         val dao = db.dao()
@@ -151,6 +165,7 @@ class GuideListTest {
         })
         val start = System.nanoTime()
         val hits = repo.searchGuide(id, "crime")
+        assertEquals(hits[0].start + 7200, repo.searchGuide(id, "crime", 2)[0].start)
         val ms = (System.nanoTime() - start) / 1_000_000
         assertEquals(listOf("c500") + List(99) { "c${it + 1}" }, hits.map { it.channelName })
         assertTrue("took $ms ms", ms < 2_000) // tens of seconds when every channel is read

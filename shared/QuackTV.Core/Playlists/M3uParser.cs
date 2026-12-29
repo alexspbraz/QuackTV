@@ -199,18 +199,23 @@ public sealed class M3uParser(UrlSource source, Uri baseAddress)
     private static readonly string[] AudioFiles = [".mp3", ".aac", ".m4a", ".ogg", ".opus", ".flac", ".wma"];
 
     // Only signs the playlist or address gives. A group called "Movies" may well hold live film channels.
+    // The cases both apps agree on are in shared/testdata/kinds.json.
     private static ChannelKind Classify(string url, Pending pending)
     {
         var a = pending.Attributes;
         var type = (Value(a, "tvg-type") ?? Value(a, "type"))?.ToLowerInvariant();
+        switch (type)
+        {
+            case "movie" or "movies" or "series" or "vod": return ChannelKind.Vod;
+            case "radio" or "music" or "audio": return ChannelKind.Radio;
+            case "live": return ChannelKind.Live;
+        }
         var path = url.Split('?', '#')[0];
-        if (string.Equals(Value(a, "radio"), "true", StringComparison.OrdinalIgnoreCase) || type is "radio" or "music"
-            || AudioFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))) return ChannelKind.Radio;
-        var recording = type is "movie" or "movies" or "series" or "vod"
-            || string.Equals(Value(a, "media"), "true", StringComparison.OrdinalIgnoreCase) || pending.Duration > 0
-            || path.Contains("/movie/", StringComparison.OrdinalIgnoreCase) || path.Contains("/series/", StringComparison.OrdinalIgnoreCase)
-            || VideoFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
-        return recording ? ChannelKind.Vod : ChannelKind.Live;
+        if (string.Equals(Value(a, "radio"), "true", StringComparison.OrdinalIgnoreCase)) return ChannelKind.Radio;
+        if (string.Equals(Value(a, "media"), "true", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/movie/", StringComparison.OrdinalIgnoreCase) || path.Contains("/series/", StringComparison.OrdinalIgnoreCase)) return ChannelKind.Vod;
+        if (AudioFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))) return ChannelKind.Radio;
+        return pending.Duration > 0 || VideoFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? ChannelKind.Vod : ChannelKind.Live;
     }
 
     private static void ParseVlcOption(string option, Pending pending)

@@ -20,7 +20,7 @@ Get the APK from the [Android releases](https://github.com/alexspbraz/QuackTV/re
 - Categories you can hide, rename and move, with a search box and tick boxes to change several at once. Single channels can be hidden and moved too
 - Favourites you can reorder, recently watched, search, hidden channels, channel numbers
 - Separate Live TV, Films & series and Radio & Music sections
-- Films and series as a poster grid or a list. Series are grouped into shows, seasons and episodes (from Xtream, or from names like `Show S01E02`). Films resume where you stopped
+- Films and series as a poster grid or a list. Series are grouped into shows, seasons and episodes (from Xtream, or from names like `Show S01E02`). Films of 2 minutes or more resume where you stopped
 
 **TV guide**
 

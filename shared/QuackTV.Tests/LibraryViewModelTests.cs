@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using QuackTV.Core.ViewModels;
 using QuackTV.Core.Epg;
@@ -83,6 +84,59 @@ public sealed class LibraryViewModelTests : IDisposable
         // Only what the user chose is history.
         await _model.HistorySaved;
         Assert.Equal(["TVI"], _library.Channels(_model.Playlists.Single().Id, ChannelFilter.Recent, null).Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task A_refresh_that_moves_the_channels_does_not_change_which_one_is_meant()
+    {
+        await _model.OpenPlaylistFileAsync(WriteList("tv", "one", "two", "three"));
+        await Until(() => Shown.Length == 3);
+        var before = _model.Channels[1];
+        _model.Play(before);
+
+        WriteList("tv", "new", "one", "two", "three"); // "one" now has the id that "two" had
+        await _model.RefreshAsync(_model.Playlists.Single().Id);
+
+        Assert.Equal("two", _model.SelectedChannel!.Name);
+        _model.Zap(1);
+        _model.Play(before); // a row from before, as in a click just as the list changes
+        Assert.Equal(["two", "three", "two"], _played.Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task A_stream_that_came_but_would_not_play_does_not_refresh_the_playlist()
+    {
+        await _model.OpenPlaylistFileAsync(WriteList("tv", "TVI", "Other"));
+        await Until(() => Shown.Length == 2);
+        _model.Play(_model.Channels[0]);
+        var refreshed = false;
+
+        await _model.PlayOtherVersionAsync(_played[^1], refreshing: () => refreshed = true, unreachable: false);
+        Assert.False(refreshed);
+        await _model.PlayOtherVersionAsync(_played[^1], refreshing: () => refreshed = true);
+        Assert.True(refreshed);
+    }
+
+    [Fact]
+    public async Task An_address_corrected_while_the_old_one_loads_is_used_at_once()
+    {
+        using var hang = new ManualResetEventSlim();
+        using var web = new WebFake(path =>
+        {
+            if (path == "/wrong") hang.Wait(TimeSpan.FromSeconds(20));
+            return (200, Encoding.UTF8.GetBytes($"#EXTM3U\n#EXTINF:-1,{path[1..]}\nhttp://host/1\n"), null);
+        });
+        using var good = new WebFake(path => (200, Encoding.UTF8.GetBytes($"#EXTM3U\n#EXTINF:-1,{path[1..]}\nhttp://host/1\n"), null));
+        await _model.OpenPlaylistFileAsync(WriteList("before", "old")); // the one that was open
+        var first = _model.SaveAsync(null, "tv", web.Address + "/wrong", 0);
+        await Until(() => _model.Message == "Loading tv…");
+
+        await _model.SaveAsync(_model.Playlists.Single(p => p.Name == "tv").Id, "tv", good.Address + "/right", 0);
+
+        Assert.Equal(["right"], Shown);
+        hang.Set();
+        await first;
+        Assert.Equal(("tv", "right"), (_model.SelectedPlaylist!.Name, Assert.Single(Shown)));
     }
 
     [Fact]
@@ -285,6 +339,27 @@ public sealed class LibraryViewModelTests : IDisposable
     [InlineData("", "")]
     public void A_channel_without_a_logo_has_initials(string name, string expected) =>
         Assert.Equal(expected, new ChannelRow(1, "k", name, "", false, false, null).Initials);
+
+    [Fact]
+    public async Task The_reason_a_first_load_failed_stays_until_it_is_tried_again()
+    {
+        var guide = Path.Combine(_dir, "guide.xml");
+        File.WriteAllText(guide, $"<tv><programme channel=\"a\" start=\"{DateTime.UtcNow.AddHours(1):yyyyMMddHHmmss}\"><title>T</title></programme></tv>");
+        var refreshing = new List<bool>();
+        _model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryViewModel.IsRefreshing)) refreshing.Add(_model.IsRefreshing); };
+
+        await _model.SaveAsync(null, "gone", Path.Combine(_dir, "gone.m3u"), 0, guide, 12); // its guide loads
+        Assert.NotNull(_model.SelectedPlaylist!.EpgUpdated);
+        Assert.Contains("not found", _model.Message);
+        Assert.Contains(true, refreshing);
+        Assert.False(_model.IsRefreshing);
+
+        await _model.SaveAsync(_model.SelectedPlaylist.Id, "renamed", _model.SelectedPlaylist.Source, 0); // shows the list again
+        Assert.Contains("not found", _model.Message);
+        WriteList("gone", "one");
+        await _model.RefreshAsync(_model.SelectedPlaylist!.Id);
+        Assert.Equal("1 channel", _model.Message);
+    }
 
     [Fact]
     public async Task A_failed_load_is_reported_and_keeps_the_channels()

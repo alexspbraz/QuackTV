@@ -62,6 +62,12 @@ object UrlPolicy {
         }
     }
 
+    /** Whether a stream at [channel] may open [url], an address found inside it: a remote one never this device's own files. */
+    fun mayOpen(url: String, channel: String): Boolean {
+        fun remote(address: String) = address.substringBefore(':', "").lowercase().let { it in network || it == "data" }
+        return remote(url) || !remote(channel)
+    }
+
     fun isRemote(url: String) = url.startsWith("http://", true) || url.startsWith("https://", true)
 }
 
@@ -187,7 +193,8 @@ class ReconnectPolicy {
 
     fun playing(nowMs: Long) {
         played = true
-        playingSince = nowMs
+        // Counted from the last failure: a pause or a moment of buffering does not start the two minutes again.
+        if (playingSince == null) playingSince = nowMs
     }
 
     /** How long to wait before the next attempt in milliseconds, or null to give up. */
@@ -202,12 +209,12 @@ class ReconnectPolicy {
         private val delays = intArrayOf(1, 2, 4, 8, 8)
         private const val STABLE_MS = 120_000L
         private val recordings = listOf(".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv", ".mpg", ".mpeg", ".m4v", ".mp3")
-        /** [failed] is true for an error, false for a normal end of stream. */
-        fun applies(url: String, failed: Boolean): Boolean {
+        /** [failed] is true for an error, false for a normal end of stream. [kind]: what the playlist says it is; the address decides only for the rest. */
+        fun applies(url: String, failed: Boolean, kind: Int? = null): Boolean {
             if ("://" !in url || url.startsWith("file:", true) || url.startsWith("content:", true)) return false
             // A live channel has no real end. A film does: do not start it over when it finishes.
             val path = url.substringBefore('?').substringBefore('#')
-            return failed || recordings.none { path.endsWith(it, true) }
+            return failed || kind == Kind.LIVE || kind != Kind.VOD && recordings.none { path.endsWith(it, true) }
         }
     }
 }

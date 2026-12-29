@@ -1,10 +1,22 @@
 using QuackTV.Core.Localization;
+using System.Globalization;
+using System.Windows.Data;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using QuackTV.Core.ViewModels;
 
 namespace QuackTV.App.Views;
+
+/// <summary>What is announced: a rising buffering percentage is one message, not a hundred.</summary>
+public sealed class SpokenStatusConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is string status && status.StartsWith(L.T("Buffering…"), StringComparison.Ordinal) ? L.T("Buffering…") : value ?? "";
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
 
 public partial class ControlBar : UserControl
 {

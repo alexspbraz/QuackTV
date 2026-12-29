@@ -33,6 +33,7 @@ public sealed class MpvPlayer : IDisposable
     private readonly Thread _events;
     private nint _ctx;
     private volatile bool _stopping;
+    private volatile string _opened = "";
 
     public event Action<string, string?>? PropertyChanged;
     public event Action? FileLoaded;
@@ -61,6 +62,12 @@ public sealed class MpvPlayer : IDisposable
             throw new InvalidOperationException(L.F("libmpv failed to start: {0}", ErrorText(error)));
         }
         foreach (var name in Observed) mpv_observe_property(_ctx, 0, name, FormatString);
+        error = mpv_hook_add(_ctx, 0, "on_load", 0);
+        if (error < 0)
+        {
+            mpv_terminate_destroy(_ctx);
+            throw new InvalidOperationException(L.F("libmpv failed to start: {0}", ErrorText(error)));
+        }
         mpv_request_log_messages(_ctx, "warn");
 
         _events = new Thread(EventLoop) { IsBackground = true, Name = "mpv events" };
@@ -82,8 +89,7 @@ public sealed class MpvPlayer : IDisposable
         Add("referrer", referrer);
         Add("http-header-fields", headers?.Replace('\n', ','));
         Add("start", startAt > 0 ? startAt.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : null);
-        // A file on this computer may have its parts beside it.
-        if (UrlPolicy.IsLocal(url)) options.Add("demuxer-lavf-o=%0%");
+        _opened = url;
         Command("loadfile", url, "replace", "-1", string.Join(',', options));
 
         // %n%value is mpv's length-prefixed quoting (in bytes): the value cannot break out into other options.
@@ -125,6 +131,29 @@ public sealed class MpvPlayer : IDisposable
         }
     }
 
+    // mpv takes any file that looks like a playlist for one, whatever its name, and opens what it lists.
+    private void CheckAddress()
+    {
+        if (Get("stream-open-filename") is not { } address) return;
+        var archive = IsInOpenedArchive(address);
+        if (address == _opened || archive || UrlPolicy.IsAllowed(address, UrlSource.LocalPlaylist))
+        {
+            // Read here, on the engine's time: a file on a server that is away would hold up the window.
+            var local = UrlPolicy.IsLocal(address);
+            // Files inside an archive cannot be read here, so whatever they name is not followed.
+            if (archive || local && LocalReferences.LeadsAway(address)) Set("file-local-options/access-references", "no");
+            // A saved stream may have its parts beside it.
+            if (local && address == _opened && (LocalReferences.IsLocalHls(address) || LocalReferences.HasVobSub(address))) Set("file-local-options/demuxer-lavf-o", "");
+            return;
+        }
+        Message?.Invoke("warn", "refused an address from inside a file");
+        Set("stream-open-filename", "refused://"); // no such protocol, so it fails like any address that cannot be opened
+    }
+
+    // "archive://<escaped path>|/<file inside>", which mpv makes itself of a zip or rar file.
+    private bool IsInOpenedArchive(string address) => address.StartsWith("archive://", StringComparison.Ordinal)
+        && Uri.UnescapeDataString(address[10..].Split('|')[0]) == _opened;
+
     private void EventLoop()
     {
         while (!_stopping)
@@ -138,6 +167,10 @@ public sealed class MpvPlayer : IDisposable
                     var log = Marshal.PtrToStructure<EventLog>(e.Data);
                     Message?.Invoke(Marshal.PtrToStringUTF8(log.Level) ?? "",
                         $"{Marshal.PtrToStringUTF8(log.Prefix)}: {Marshal.PtrToStringUTF8(log.Text)?.TrimEnd()}");
+                    break;
+                case EventHook: // only on_load; the engine waits for the answer
+                    try { CheckAddress(); }
+                    finally { mpv_hook_continue(_ctx, Marshal.PtrToStructure<EventHookData>(e.Data).Id); }
                     break;
                 case EventFileLoaded:
                     FileLoaded?.Invoke();

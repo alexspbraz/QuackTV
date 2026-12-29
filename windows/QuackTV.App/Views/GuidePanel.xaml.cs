@@ -8,6 +8,19 @@ public partial class GuidePanel : UserControl
 {
     public GuidePanel() => InitializeComponent();
 
+    // Too narrow for two columns: the list gets the width, with the buttons under it and no description.
+    protected override void OnRenderSizeChanged(System.Windows.SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        var narrow = ActualWidth < 420;
+        Grid.SetColumnSpan(Programmes, narrow ? 2 : 1);
+        Grid.SetRow(Details, narrow ? 1 : 0);
+        Grid.SetColumn(Details, narrow ? 0 : 1);
+        Grid.SetColumnSpan(Details, narrow ? 2 : 1);
+        Details.Margin = new System.Windows.Thickness(narrow ? 0 : 12, 0, 0, 8);
+        Description.Visibility = narrow ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+    }
+
     private void OnPlay(object sender, System.Windows.RoutedEventArgs e)
     {
         if (DataContext is QuackTV.Core.ViewModels.LibraryViewModel { SelectedChannel: { } row } model) model.Play(row);

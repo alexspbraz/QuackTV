@@ -28,7 +28,11 @@ public sealed class EpgService(Library library, HttpClient http, string tempDire
     }
 
     /// <param name="force">Download even if the server says nothing changed.</param>
-    public async Task<EpgResult> RefreshAsync(long playlistId, bool force = false, CancellationToken cancel = default)
+    public Task<EpgResult> RefreshAsync(long playlistId, bool force = false, CancellationToken cancel = default) =>
+        // All of it off the UI thread: matching channels alone can take a second, or wait for another import.
+        Task.Run(() => Refresh(playlistId, force, cancel), cancel);
+
+    private async Task<EpgResult> Refresh(long playlistId, bool force, CancellationToken cancel)
     {
         var playlist = library.Playlists().FirstOrDefault(p => p.Id == playlistId)
             ?? throw new InvalidOperationException(L.T("That playlist no longer exists."));
@@ -44,7 +48,9 @@ public sealed class EpgService(Library library, HttpClient http, string tempDire
         {
             try
             {
-                if (await RefreshOne(playlistId, sources[i], keys, i, force, cancel) is { } count)
+                var position = i + 1;
+                void CutShort() => failures.Add(new GuideFailure(position, L.T("The guide has an error: only the part before it was read.")));
+                if (await RefreshOne(playlistId, sources[i], keys, i, force, CutShort, cancel) is { } count)
                 {
                     programmes += count;
                     changed = true;
@@ -56,7 +62,7 @@ public sealed class EpgService(Library library, HttpClient http, string tempDire
                 failures.Add(new GuideFailure(i + 1, ex.Message));
             }
         }
-        if (failures.Count == sources.Count)
+        if (failures.Count == sources.Count && !changed)
         {
             if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first!);
             throw new IOException(string.Join(" ", failures.Select(f => L.F("Guide {0}: {1}", f.Position, f.Message))));
@@ -69,23 +75,24 @@ public sealed class EpgService(Library library, HttpClient http, string tempDire
     }
 
     /// <returns>How many programmes were stored, or null when the guide had not changed.</returns>
-    private async Task<int?> RefreshOne(long playlistId, string source, IReadOnlyList<string> keys, int index, bool force, CancellationToken cancel)
+    private async Task<int?> RefreshOne(long playlistId, string source, IReadOnlyList<string> keys, int index, bool force, Action cutShort, CancellationToken cancel)
     {
         if (!Downloader.IsRemote(source))
         {
             if (!Path.IsPathFullyQualified(source) || !File.Exists(source)) throw new FileNotFoundException(L.T("The guide file was not found."));
-            return await Task.Run(() => Import(playlistId, source, keys, index, null, null, cancel), cancel);
+            return await Task.Run(() => Import(playlistId, source, keys, index, null, null, cutShort, cancel), cancel);
         }
 
         var temp = Path.Combine(tempDirectory, $"{Guid.NewGuid():N}.download");
         try
         {
             // Unchanged at the server is no help when channels an earlier guide used to give must now come from here.
-            var (etag, modified) = force || library.GuideNeedsRefetch(playlistId, keys, index) ? (null, null)
+            var (etag, modified) = force || library.GuideNeedsRefetch(playlistId, keys, index)
+                || library.GuideRunsOut(playlistId, keys[index], DateTimeOffset.UtcNow, KeepPast + KeepFuture) ? (null, null)
                 : library.EpgValidators(playlistId, keys[index]);
             var download = await Downloader.ToFileAsync(http, source, temp, MaxDownload, etag, modified, cancel).ConfigureAwait(false);
             if (download.NotModified) return null;
-            return await Task.Run(() => Import(playlistId, temp, keys, index, download.ETag, download.LastModified, cancel), cancel);
+            return await Task.Run(() => Import(playlistId, temp, keys, index, download.ETag, download.LastModified, cutShort, cancel), cancel);
         }
         finally
         {
@@ -93,11 +100,11 @@ public sealed class EpgService(Library library, HttpClient http, string tempDire
         }
     }
 
-    private int Import(long playlistId, string file, IReadOnlyList<string> keys, int index, string? etag, DateTimeOffset? modified, CancellationToken cancel)
+    private int Import(long playlistId, string file, IReadOnlyList<string> keys, int index, string? etag, DateTimeOffset? modified, Action cutShort, CancellationToken cancel)
     {
         using var stream = File.OpenRead(file);
         var now = DateTimeOffset.UtcNow;
-        return library.ReplaceGuide(playlistId, XmltvReader.Read(stream), now - KeepPast, now + KeepFuture, etag, modified, cancel, keys, index, reindex: false);
+        return library.ReplaceGuide(playlistId, XmltvReader.Read(stream), now - KeepPast, now + KeepFuture, etag, modified, cancel, keys, index, reindex: false, cutShort);
     }
 
     // Stored instead of the address, which may hold a password.

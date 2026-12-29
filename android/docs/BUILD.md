@@ -2,6 +2,8 @@
 
 Run the commands on this page from the `android` folder.
 
+Device tests also need the fake Xtream server: `python ../tools/fake_xtream.py --port 8795`, with `adb reverse tcp:8795 tcp:8795`.
+
 ## Tools
 
 You need Android Studio (the build uses its bundled Java), SDK Platform 37.2, build-tools 36 and platform-tools. Point `JAVA_HOME` at
@@ -38,6 +40,7 @@ Without that file, release APKs are built unsigned and will not install.
 ## Version
 
 `versionName` is set in `app/build.gradle.kts`; `versionCode` is 1000 plus the git commit count.
+A release build stops if that is below 1011, which happens in a shallow clone or without git.
 
 ## Install on a TV box, phone or tablet
 

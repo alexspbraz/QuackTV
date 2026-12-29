@@ -12,6 +12,7 @@ public partial class EpgMapDialog : Window
     public EpgMapDialog(string channelName, IReadOnlyList<GuideChannel> guide)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         _all = guide;
         Heading.Text = guide.Count > 0 ? L.F("Guide for {0}", channelName) : L.T("No guide has been loaded for this playlist yet.");
         Channels.ItemsSource = guide;

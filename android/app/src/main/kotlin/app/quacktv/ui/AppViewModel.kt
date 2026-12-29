@@ -1,6 +1,9 @@
 package app.quacktv.ui
 
 import kotlinx.coroutines.flow.drop
+import app.quacktv.cast.findAgain
+import android.net.ConnectivityManager
+import android.net.Network
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Job
@@ -113,11 +116,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = repo.dao
     val engine = app.engine
     val player = engine.states
-    /** Only which channel is on: rows follow this, so that they are not drawn again for every change in the player. */
-    val playingId = player.map { it.channel?.id }.stateIn(viewModelScope, SharingStarted.Eagerly, player.value.channel?.id)
-
     val settings = app.prefs.flow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
     val playlists = dao.playlistsFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Only which channel is on: rows follow this, so that they are not drawn again for every change in the player. */
+    val playingId = player.map { it.channel?.id }.stateIn(viewModelScope, SharingStarted.Eagerly, player.value.channel?.id)
 
     /** The playlist being browsed: the saved choice, or the first one. */
     val playlistId = combine(settings, playlists) { s, list -> list.firstOrNull { it.id == s.playlistId }?.id ?: list.firstOrNull()?.id ?: 0 }
@@ -232,11 +235,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Moves what is playing to [device]; every channel chosen afterwards goes there too. */
     fun castTo(device: CastDevice) {
         val channel = player.value.channel ?: return
-        val at = if (channel.kind == Kind.VOD) engine.player.value?.currentPosition ?: 0 else 0
+        castNetwork = network()
+        val at = if (channel.kind == Kind.VOD) engine.progress().first else 0
         if (casting.value?.let { it.device.key != device.key } == true) stopCasting()
         casting.value = Casting(device, channel.name)
         cast(channel, at)
     }
+
+    /**
+     * The network the TV was last seen on. A Google Cast target is only an address, and on another network
+     * something else may answer there: it is found again by name before it is sent anything.
+     * shortcut: behind a VPN that stays up the handle may not change with the Wi-Fi.
+     */
+    private var castNetwork: Network? = null
+
+    private fun network() = app.getSystemService(ConnectivityManager::class.java).activeNetwork
+
+    private suspend fun seenHere(device: CastDevice): CastDevice? {
+        val now = network()
+        if (now != null && now == castNetwork) return device
+        val found = findAgain(app, device)
+        if (found != null) castNetwork = now
+        return found
+    }
+
+    /** TVs that refused the code last typed: it is asked for again, not thrown away, as the answer is not proof. */
+    val refusedCodes = mutableSetOf<String>()
 
     private fun cast(channel: Channel, fromMs: Long) {
         val device = casting.value?.device ?: return
@@ -253,13 +277,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (CastRequest.fromJson(request.toJson()) == null) tr("A file on this phone cannot be played on the TV.")
                 else if (device.google) {
                     val playable = request.drm == null && Chromecast.media(request.url).isNotEmpty()
-                    if (playable) onTv = true
-                    if (playable && sendToChromecast(device, request)) null
-                    else tr("%s could not play this stream. QuackTV on the TV may be able to.", device.name)
+                    val here = if (playable) seenHere(device) else null
+                    // Not found: nothing of ours is on whatever has that address now, so no stop is sent either.
+                    if (playable && here == null) onTv = false
+                    if (here != null) {
+                        onTv = true
+                        casting.value = Casting(here, channel.name)
+                    }
+                    when {
+                        playable && here == null -> tr("Could not play on %s.", device.name)
+                        here != null && sendToChromecast(here, request) -> null
+                        else -> tr("%s could not play this stream. QuackTV on the TV may be able to.", device.name)
+                    }
                 } else {
                     onTv = true
-                    if (sendToTv(device, castCodes.of(device.key).orEmpty(), request.toJson())) null else {
-                        castCodes.keep(device.key, null)
+                    if (sendToTv(device, castCodes.of(device.key).orEmpty(), request.toJson())) {
+                        refusedCodes.remove(device.key)
+                        null
+                    } else {
+                        refusedCodes.add(device.key)
                         onTv = false
                         tr("%s refused the code.", device.name)
                     }
@@ -272,11 +308,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 tr("Could not play on %s.", device.name)
             }
             ensureActive()
+            val target = casting.value?.device ?: device
             if (problem == null) {
-                casting.value = Casting(device, channel.name, ready = true)
+                casting.value = Casting(target, channel.name, ready = true)
             } else {
                 // Or the TV stays on what it had, or on the Chromecast's idle screen.
-                if (onTv && device.google) stopJob = stopOn(device)
+                if (onTv && device.google) stopJob = stopOn(target)
                 onTv = false
                 casting.value = null
                 Toast.makeText(app, problem, Toast.LENGTH_LONG).show()
@@ -398,7 +435,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (unreachable) refreshAndRetry(failed, session)
                 return@launch
             }
-            Toast.makeText(app, tr("%s failed, playing %s", failed.name, next.name), Toast.LENGTH_LONG).show()
+            // Not a system notice: that would lie over the banner and the controls.
+            status.value = tr("%s failed, playing %s", failed.name, next.name)
             play(next.id, zapQuery, retry = true)
         }
     }
@@ -413,7 +451,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val now = SystemClock.elapsedRealtime()
         if (forced[id]?.let { now - it < 15 * 60_000L } == true) return
         forced[id] = now
-        Toast.makeText(app, tr("Refreshing the playlist…"), Toast.LENGTH_LONG).show()
+        status.value = tr("Refreshing the playlist…")
         try {
             // Not cancelled by closing the screen: that would leave the import half done.
             withContext(NonCancellable) { repo.refreshPlaylist(id) }
@@ -424,17 +462,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Not waited for: a guide can take minutes, and someone is waiting for a picture.
         app.scope.launch { runCatching { repo.refreshGuide(id) } }
-        val found = idNow(wanted) ?: return
+        val found = repo.idNow(wanted) ?: return
         if (starting || engine.session != session) return
         failedVersions.clear()
         unreachable = false
         play(found, zapQuery, retry = true)
     }
 
-    /** The id a channel has since the last refresh. Its key can change with its address; its name then finds it. */
-    private suspend fun idNow(channel: Channel): Long? = dao.channelId(channel.playlistId, channel.key)
-        ?: dao.channelRows(rowsSql(ChannelQuery(channel.playlistId, search = channel.name, kind = channel.kind, playable = true)))
-            .firstOrNull { it.name == channel.name }?.id
 
     fun play(channelId: Long, from: ChannelQuery = query.value, retry: Boolean = false, started: (kind: Int) -> Unit = {}) {
         if (!retry) {
@@ -478,8 +512,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             current = now
             // Before the writes: during an import they wait for the database, and the screen must not.
             started(channel.kind)
-            if (!fallback) dao.addHistory(channel.playlistId, channel.key)
+            // The setting first: a history write that waits for an import would undo a playlist chosen meanwhile.
             app.prefs.update { it.copy(playlistId = channel.playlistId) }
+            if (!fallback) dao.addHistory(channel.playlistId, channel.key)
         }
     }
 
@@ -508,7 +543,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val from = pending ?: run {
                 val current = player.value.channel ?: return@launch playLast()
                 // From the channel chosen, even while another version of it plays. Ids change with a refresh.
-                chosen?.takeIf { it.playlistId == current.playlistId }?.let { idNow(it) } ?: idNow(current) ?: current.id
+                chosen?.takeIf { it.playlistId == current.playlistId }?.let { repo.idNow(it) } ?: repo.idNow(current) ?: current.id
             }
             repo.neighbour(zapQuery, from, step)?.let { play(it, zapQuery) }
         }
@@ -673,7 +708,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), System.currentTimeMillis() / 1000)
 
-    suspend fun searchGuide(text: String) = repo.searchGuide(playlistId.value, text)
+    suspend fun searchGuide(text: String) = repo.searchGuide(playlistId.value, text, settings.value.guideOffsetHours)
     suspend fun guideChannels(playlistId: Long): List<GuideChannel> = dao.guideChannels(playlistId)
     fun setMapping(row: ChannelRow, xmltvId: String?) = viewModelScope.launch { repo.setMapping(row.playlistId, row.key, xmltvId) }
 
@@ -734,6 +769,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
+    suspend fun noPlaylists() = dao.playlists().isEmpty()
+
     fun delete(id: Long) = viewModelScope.launch {
         if (player.value.channel?.playlistId == id) engine.stop()
         dao.deletePlaylist(id)
@@ -780,7 +817,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun failedText(guide: GuideResult) =
-        if (guide.failed.isEmpty()) "" else ". " + tr("Guides not loaded: %s", guide.failed.joinToString())
+        (if (guide.failed.isEmpty()) "" else ". " + tr("Guides not loaded: %s", guide.failed.joinToString())) +
+            if (guide.cut.isEmpty()) "" else ". " + tr("Guides with an error, only partly read: %s", guide.cut.joinToString())
 
     private fun work(title: String, block: suspend () -> Unit) {
         app.scope.launch {
@@ -807,8 +845,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Data ----
 
     fun export(uri: Uri, includeAddresses: Boolean) = work(tr("Exporting…")) {
-        val text = Backup.export(repo, settings.value, includeAddresses)
-        app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+        // Off the main thread: the file may be in a cloud folder.
+        withContext(Dispatchers.IO) {
+            val text = Backup.export(repo, settings.value, includeAddresses)
+            app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+        }
         status.value = tr("Backup saved")
     }
 
@@ -830,7 +871,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportLog(uri: Uri) = work(tr("Exporting log…")) {
-        app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(app.log.read().toByteArray()) }
+        withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(app.log.read().toByteArray()) } }
         status.value = tr("Log saved")
     }
 

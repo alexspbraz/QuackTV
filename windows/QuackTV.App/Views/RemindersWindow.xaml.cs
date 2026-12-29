@@ -13,6 +13,7 @@ public partial class RemindersWindow : Window
     public RemindersWindow(Reminders reminders)
     {
         InitializeComponent();
+        TextScale.Apply(this);
         _reminders = reminders;
         reminders.Changed += Fill;
         Closed += (_, _) => reminders.Changed -= Fill;

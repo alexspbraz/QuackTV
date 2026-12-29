@@ -92,4 +92,37 @@ public sealed class TimelineViewModelTests : IDisposable
         Assert.Equal(Now.Date.AddDays(2), _model.ViewStart.LocalDateTime.Date);
         Assert.Equal(["One"], _played);
     }
+
+    [Fact]
+    public async Task A_highlighted_result_is_what_play_and_remind_act_on()
+    {
+        _model.Search = "marathon";
+        await _model.RunSearchAsync();
+
+        _model.SelectedResult = Assert.Single(_model.Results);
+        _model.GoToNow(); // must not swap the programme under the highlighted result
+        _model.PlaySelected();
+
+        Assert.Equal(["Two"], _played);
+        Assert.Equal(("Two", "Marathon", "marathon"), (_model.SelectedChannelName, _model.Selected!.Title, _model.Search));
+
+        _model.Search = ""; // back to the grid, where channel One was chosen
+        _model.PlaySelected();
+        Assert.Equal(["Two", "One"], _played);
+        Assert.Equal(("One", "Morning"), (_model.SelectedChannelName, _model.Selected!.Title));
+    }
+
+    [Fact]
+    public async Task A_reminder_from_a_result_is_for_its_channel()
+    {
+        _model.SelectedChannel = _model.Channels[1];
+        _model.Search = "zebra";
+        await _model.RunSearchAsync();
+        _model.SelectedResult = Assert.Single(_model.Results);
+
+        await _model.ToggleReminderAsync();
+
+        var reminder = Assert.Single(new Library(Path.Combine(_dir, "t.db")).Reminders());
+        Assert.Equal(("One", "Zebra Hour"), (reminder.Channel, reminder.Title));
+    }
 }

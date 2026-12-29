@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using QuackTV.Core.Localization;
+using QuackTV.Core.Net;
 
 namespace QuackTV.Core.Playlists;
 
@@ -44,11 +45,13 @@ public static class XtreamReader
         if (text.Length == 0 || text[0] != '[') throw Unreadable();
         stream.Position = 0;
 
-        using var items = JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(stream).ToBlockingEnumerable().GetEnumerator();
+        using var limited = new LimitedStream(stream, long.MaxValue, L.T("The download is too large."));
+        using var items = JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(limited).ToBlockingEnumerable().GetEnumerator();
         while (true)
         {
             try
             {
+                limited.NextElement();
                 if (!items.MoveNext()) yield break;
             }
             catch (JsonException)
@@ -133,6 +136,7 @@ public static class XtreamReader
     /// </summary>
     public static List<ChannelEntry> Episodes(XtreamAccount account, string showId, string show, string group, string? logo, Stream answer)
     {
+        if (answer.Length == 0) return [];
         JsonDocument document;
         try { document = JsonDocument.Parse(answer); }
         catch (JsonException) { throw Unreadable(); }
@@ -142,7 +146,8 @@ public static class XtreamReader
             var seasons = Property(document.RootElement, "episodes") switch
             {
                 { ValueKind: JsonValueKind.Object } e => e.EnumerateObject().Select(p => (Season: UntrustedJson.Name(p) ?? "", List: p.Value)),
-                { ValueKind: JsonValueKind.Array } e => e.EnumerateArray().Select(v => (Season: "", List: v)),
+                // A list of lists has a season in each place; a flat one only what each episode says.
+                { ValueKind: JsonValueKind.Array } e => e.EnumerateArray().Select((v, i) => (Season: v.ValueKind == JsonValueKind.Array ? $"{i + 1}" : "", List: v)),
                 _ => [],
             };
             var result = new List<ChannelEntry>();

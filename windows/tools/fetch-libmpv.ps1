@@ -1,6 +1,7 @@
 # Downloads the pinned LGPL libmpv build into native\libmpv-2.dll.
 # The copy attached to this project's desktop release comes first: the upstream maintainer deletes old builds.
-# To update: bump $tag/$name/$sha from https://github.com/zhongfly/mpv-winbuild and follow docs/RELEASING.md,
+# To update: bump $tag/$name/$sha from https://github.com/zhongfly/mpv-winbuild, put the SHA-256 of the DLL inside it in
+# libmpv-2.dll.sha256 (build\publish.ps1 checks what it packs against that), and follow docs/RELEASING.md,
 # which attaches the new archive and its source to the next desktop release; then point the first address there.
 $ErrorActionPreference = 'Stop'
 $tag  = '2026-12-17-af46702b05'
@@ -32,6 +33,9 @@ try {
     # Windows' own tar: the GNU one that Git brings cannot open .7z.
     & "$env:SystemRoot\System32\tar.exe" -xf $archive -C "$work\out" libmpv-2.dll
     if ($LASTEXITCODE) { throw 'Extracting libmpv-2.dll failed' }
+    $wanted = (Get-Content "$PSScriptRoot\libmpv-2.dll.sha256" -Raw).Trim()
+    $actual = (Get-FileHash "$work\out\libmpv-2.dll" -Algorithm SHA256).Hash
+    if ($actual -ne $wanted) { throw "libmpv-2.dll.sha256 is not the one of this archive's DLL: $actual" }
     Copy-Item "$work\out\libmpv-2.dll" $native -Force
     Write-Host "libmpv-2.dll ($tag) verified and placed in $native"
 }

@@ -17,6 +17,24 @@ public class BackupRestoreTests
     }
 
     [Fact]
+    public void Two_playlists_of_one_name_each_get_their_own_favourites()
+    {
+        var library = new Library(Path.Combine(Directory.CreateTempSubdirectory("quacktv-names-").FullName, "a.db"));
+        long[] ids = [library.AddPlaylist("host", "http://h/1", 0), library.AddPlaylist("host", "http://h/2", 0)];
+        library.SetFavourite(ids[0], "ONE", true);
+        library.SetFavourite(ids[1], "TWO", true);
+        var backup = Backup.Export(library, new AppSettings(), includeAddresses: false);
+        library.SetFavourite(ids[0], "ONE", false);
+        library.SetFavourite(ids[1], "TWO", false);
+
+        Backup.Import(library, new AppSettings(), backup, out var updated, out var skipped);
+
+        Assert.Equal((2, 0), (updated, skipped));
+        Assert.Equal(["ONE"], library.FavouriteKeys(ids[0]));
+        Assert.Equal(["TWO"], library.FavouriteKeys(ids[1]));
+    }
+
+    [Fact]
     public void Without_addresses_it_restores_onto_the_playlist_of_the_same_name()
     {
         var target = Fresh();

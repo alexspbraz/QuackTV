@@ -21,6 +21,10 @@ public static class Live
         if (string.IsNullOrEmpty(e.NewValue as string)) return;
         // Later: the element, or its window, may only be shown because of this text.
         d.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-            UIElementAutomationPeer.CreatePeerForElement((UIElement)d)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
+        {
+            // A hidden copy (the window's control bar while in fullscreen) must not say it a second time.
+            if (d is UIElement { IsVisible: true } shown)
+                UIElementAutomationPeer.CreatePeerForElement(shown)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        });
     }
 }
