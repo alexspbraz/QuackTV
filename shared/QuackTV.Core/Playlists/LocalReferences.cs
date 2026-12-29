@@ -35,12 +35,27 @@ public static partial class LocalReferences
     public static bool HasVobSub(string address)
     {
         var path = PathOf(address);
-        if (!File.Exists(Path.ChangeExtension(path, ".idx"))) return false;
+        if (!HasIdx(path)) return false;
         var start = Start(path);
         return start.StartsWith("\u001aE\u00df\u00a3", StringComparison.Ordinal) // Matroska, WebM
             || start.StartsWith("RIFF", StringComparison.Ordinal) // AVI
+            || start.StartsWith("0&\u00b2u", StringComparison.Ordinal) // WMV
+            || start.Length > 188 && start[0] == 'G' && start[188] == 'G' // MPEG-TS
             || start.StartsWith("\0\0\u0001\u00ba", StringComparison.Ordinal) // MPEG
             || start.Length > 8 && start.AsSpan(4, 4).SequenceEqual("ftyp"); // MP4
+    }
+
+    // "Film.idx" and, as the engine also loads them, "Film.en.idx".
+    private static bool HasIdx(string path)
+    {
+        try
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            return Directory.EnumerateFiles(Path.GetDirectoryName(path) is { Length: > 0 } folder ? folder : ".")
+                .Select(Path.GetFileName)
+                .Any(f => f!.EndsWith(".idx", StringComparison.OrdinalIgnoreCase) && f.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
     // Any part may be a playlist itself, so each one is looked at.

@@ -215,7 +215,8 @@ public sealed class M3uParser(UrlSource source, Uri baseAddress)
         if (string.Equals(Value(a, "media"), "true", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/movie/", StringComparison.OrdinalIgnoreCase) || path.Contains("/series/", StringComparison.OrdinalIgnoreCase)) return ChannelKind.Vod;
         if (AudioFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))) return ChannelKind.Radio;
-        return pending.Duration > 0 || VideoFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? ChannelKind.Vod : ChannelKind.Live;
+        // Some live lists write a small length, such as 1 or 10; a film is longer than a minute.
+        return pending.Duration >= 60 || VideoFiles.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? ChannelKind.Vod : ChannelKind.Live;
     }
 
     private static void ParseVlcOption(string option, Pending pending)

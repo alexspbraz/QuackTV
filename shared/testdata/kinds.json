@@ -13,6 +13,7 @@
   { "url": "http://h/stream.wma", "kind": "radio" },
   { "url": "http://h/movie/u/p/1.mp3", "kind": "vod" },
   { "url": "http://h/1", "duration": 5400, "kind": "vod" },
+  { "url": "http://h/live1", "duration": 10, "kind": "live" },
   { "url": "http://h/song.mp3", "duration": 180, "kind": "radio" },
   { "url": "http://h/ep.m3u8", "media": true, "kind": "vod" },
   { "url": "http://h/talk.mp3", "media": true, "kind": "vod" },

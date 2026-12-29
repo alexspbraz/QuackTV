@@ -7,6 +7,7 @@ import android.net.Network
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import app.quacktv.core.Chromecast
 import kotlinx.coroutines.NonCancellable
 import android.os.SystemClock
@@ -436,8 +437,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             // Not a system notice: that would lie over the banner and the controls.
-            status.value = tr("%s failed, playing %s", failed.name, next.name)
+            notice(tr("%s failed, playing %s", failed.name, next.name))
             play(next.id, zapQuery, retry = true)
+        }
+    }
+
+    // Home shows the status too and never clears it, so a passing notice takes itself away.
+    private fun notice(text: String) {
+        status.value = text
+        viewModelScope.launch {
+            delay(5_000)
+            status.compareAndSet(text, null)
         }
     }
 
@@ -451,7 +461,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val now = SystemClock.elapsedRealtime()
         if (forced[id]?.let { now - it < 15 * 60_000L } == true) return
         forced[id] = now
-        status.value = tr("Refreshing the playlist…")
+        notice(tr("Refreshing the playlist…"))
         try {
             // Not cancelled by closing the screen: that would leave the import half done.
             withContext(NonCancellable) { repo.refreshPlaylist(id) }

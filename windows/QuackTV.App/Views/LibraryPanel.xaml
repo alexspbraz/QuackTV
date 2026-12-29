@@ -48,10 +48,10 @@
                 </Button>
             </StackPanel>
             <WrapPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,0,0,6">
-                <RadioButton x:Name="LiveTab" Margin="6,0" Content="{l:T 'Live TV'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Live TV'}" />
-                <RadioButton x:Name="VodTab" Margin="6,0" Content="{l:T 'Films'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasVod, Converter={StaticResource Visible}}" ToolTip="{l:T 'Films &amp; series'}" AutomationProperties.Name="{l:T 'Films &amp; series'}" />
-                <RadioButton x:Name="RadioTab" Margin="6,0" Content="{l:T 'Radio'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasRadio, Converter={StaticResource Visible}}" ToolTip="{l:T 'Radio and music'}" AutomationProperties.Name="{l:T 'Radio and music'}" />
-                <RadioButton x:Name="AllTab" Margin="6,0" Content="{l:T 'All'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Everything'}" />
+                <RadioButton x:Name="LiveTab" Margin="4,0" Content="{l:T 'Live TV'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Live TV'}" />
+                <RadioButton x:Name="VodTab" Margin="4,0" Content="{l:T 'Films'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasVod, Converter={StaticResource Visible}}" ToolTip="{l:T 'Films &amp; series'}" AutomationProperties.Name="{l:T 'Films &amp; series'}" />
+                <RadioButton x:Name="RadioTab" Margin="4,0" Content="{l:T 'Radio'}" Style="{StaticResource SectionTab}" Checked="OnSection" Visibility="{Binding HasRadio, Converter={StaticResource Visible}}" ToolTip="{l:T 'Radio and music'}" AutomationProperties.Name="{l:T 'Radio and music'}" />
+                <RadioButton x:Name="AllTab" Margin="4,0" Content="{l:T 'All'}" Style="{StaticResource SectionTab}" Checked="OnSection" AutomationProperties.Name="{l:T 'Everything'}" />
             </WrapPanel>
             <Button DockPanel.Dock="Bottom" Click="OnEditCategories" Style="{StaticResource NeedsPlaylist}" HorizontalAlignment="Stretch" Margin="0,6,0,0" ToolTip="{l:T 'Show, hide, rename or move categories'}" AutomationProperties.Name="{l:T 'Edit categories…'}"><TextBlock Text="{l:T 'Edit categories…'}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
             <ListBox x:Name="FilterList" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"

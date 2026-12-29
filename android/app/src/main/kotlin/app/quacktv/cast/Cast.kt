@@ -106,7 +106,7 @@ fun discover(context: Context): Flow<List<CastDevice>> = channelFlow {
 }
 
 /** A TV remembered from before, as it answers now; null when it is not on this network. */
-suspend fun findAgain(context: Context, device: CastDevice): CastDevice? = withTimeoutOrNull(6_000) {
+suspend fun findAgain(context: Context, device: CastDevice): CastDevice? = withTimeoutOrNull(15_000) {
     discover(context).mapNotNull { found -> found.firstOrNull { it.google == device.google && it.key == device.key } }.first()
 }
 

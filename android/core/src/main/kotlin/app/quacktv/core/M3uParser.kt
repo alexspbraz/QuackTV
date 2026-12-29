@@ -173,7 +173,8 @@ class M3uParser(private val source: UrlSource, private val baseAddress: String? 
         val name = pending.title.ifEmpty { value("tvg-name") ?: nameFromUrl(url) }
         val kind = kindOf(
             url, value("tvg-type") ?: value("type"), value("group-title") ?: pending.group, value("radio").toBoolean(),
-            media = value("media").toBoolean(), timed = pending.duration > 0,
+            media = value("media").toBoolean(), // Some live lists write a small length, such as 1 or 10; a film is longer than a minute.
+            timed = pending.duration >= 60,
         )
         // Live and radio entries are never grouped.
         val show = if (kind == Kind.VOD) episodeOf(name) else null

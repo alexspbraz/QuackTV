@@ -610,14 +610,14 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
     fun seekTo(positionMs: Long) {
         val player = exo ?: return
         // Put away: there is nothing to seek yet, so this is where Play will load it.
-        if (player.mediaItemCount == 0) startAt = positionMs.coerceIn(0, lastDuration)
+        // With no length known yet (the pause before a channel opens) the position to start at must stay.
+        if (player.mediaItemCount == 0) { if (lastDuration > 0) startAt = positionMs.coerceIn(0, lastDuration) }
         else if (player.duration != C.TIME_UNSET) player.seekTo(positionMs.coerceIn(0, player.duration))
     }
 
     fun seekBy(deltaMs: Long) = seekTo(progress().first + deltaMs)
 
-    /** Position and length in milliseconds; length is 0 while unknown. */
-    /** Position and length. A film that was put away keeps them, though the player holds nothing. */
+    /** Position and length in milliseconds; length is 0 while unknown. A film that was put away keeps both. */
     fun progress(): Pair<Long, Long> = exo?.takeIf { it.mediaItemCount > 0 }
         ?.let { it.currentPosition to it.duration.coerceAtLeast(0) } ?: (startAt to lastDuration)
 
