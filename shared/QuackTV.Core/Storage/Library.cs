@@ -921,25 +921,26 @@ public sealed class Library
             .Select(w => $"\"{w.Replace("\"", "\"\"")}\"*"));
         if (query.Length == 0) return [];
 
-        // In two steps, each over as little as possible: the soonest matching programmes with one visible channel for
-        // each, then that channel's details. CROSS JOIN pins the order SQLite must start from.
+        // In three steps, each over as little as possible: the soonest matching programmes that a visible channel carries,
+        // then one such channel for each, then that channel's details. CROSS JOIN pins the order SQLite must start from.
+        const string Carriers = """
+            FROM epg_map m CROSS JOIN channel c2 ON c2.playlist_id=$p0 AND c2.key=m.key
+            WHERE m.playlist_id=$p0
+              AND NOT EXISTS(SELECT 1 FROM hidden x WHERE x.playlist_id=$p0 AND x.key=c2.key)
+              AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlist_id=$p0 AND g.grp=c2.grp)
+            """;
         return Query(
-            """
-            WITH visible AS MATERIALIZED (
-                SELECT m.xmltv_id, MIN(c2.id) AS channel_id FROM epg_map m
-                CROSS JOIN channel c2 ON c2.playlist_id=$p0 AND c2.key=m.key
-                WHERE m.playlist_id=$p0 AND m.xmltv_id<>''
-                  AND NOT EXISTS(SELECT 1 FROM hidden x WHERE x.playlist_id=$p0 AND x.key=c2.key)
-                  AND NOT EXISTS(SELECT 1 FROM hidden_group g WHERE g.playlist_id=$p0 AND g.grp=c2.grp)
-                GROUP BY m.xmltv_id
-            ),
-            owned AS MATERIALIZED (
+            $"""
+            WITH hits AS MATERIALIZED (
                 -- Walked in start order, so a word found everywhere stops at the limit instead of sorting everything.
-                SELECT p.*, v.channel_id FROM programme p INDEXED BY programme_by_start
-                CROSS JOIN visible v ON v.xmltv_id=p.channel
+                SELECT p.* FROM programme p INDEXED BY programme_by_start
                 WHERE p.playlist_id=$p0 AND p.start>$p2-86400 AND p.stop>$p2
                   AND p.rowid IN (SELECT rowid FROM programme_search WHERE programme_search MATCH $p1)
+                  AND EXISTS(SELECT 1 {Carriers} AND m.xmltv_id=p.channel)
                 ORDER BY p.start LIMIT $p3
+            ),
+            owned AS MATERIALIZED (
+                SELECT h.*, (SELECT c2.id {Carriers} AND m.xmltv_id=h.channel LIMIT 1) AS channel_id FROM hits h
             )
             SELECT c.id, c.key, c.name, CAST(c.shift * 3600 AS INTEGER), o.start, o.stop, o.title, o.sub_title,
                    o.descr, o.category, o.episode
