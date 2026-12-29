@@ -33,6 +33,7 @@ import app.quacktv.core.DrmSettings
 import app.quacktv.data.Channel
 import app.quacktv.core.UrlSource
 import app.quacktv.tr
+import app.quacktv.Updater
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -653,6 +654,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A newer version found by the check at start; shown once. */
     val newVersion = MutableStateFlow<String?>(null)
+    /** What "Update now" is doing, in words; null before it is pressed. */
+    val updateNote = MutableStateFlow<String?>(null)
+    private var updating: Job? = null
+
+    fun updateNow() {
+        val version = newVersion.value ?: return
+        if (updating?.isActive == true) return
+        updateNote.value = tr("Downloading…")
+        updating = viewModelScope.launch {
+            // Offered again at the next start if the installation never finishes.
+            app.prefs.update { it.copy(lastUpdateCheck = 0) }
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    Updater.download(app, app.http, version) { updateNote.value = tr("Downloading…") + " $it%" }
+                }
+                Updater.install(app, file)
+                updateNote.value = tr("If the installation does not start, get the new version from GitHub.")
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                app.log.write("update failed: ${e.javaClass.simpleName} ${e.message}")
+                updateNote.value = tr("The update failed. Get the new version from GitHub.")
+            }
+        }
+    }
+
+    fun closeUpdate() {
+        updating?.cancel()
+        updateNote.value = null
+        newVersion.value = null
+    }
 
     init {
         viewModelScope.launch { casting.drop(1).collect { castCodes.keepOn(it?.device, it?.name.orEmpty()) } }
@@ -660,6 +692,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            // Only the file of the version now running: one still waiting to be installed stays.
+            withContext(Dispatchers.IO) { Updater.clear(app, BuildConfig.VERSION_NAME) }
             val saved = app.prefs.flow.first()
             val now = System.currentTimeMillis()
             if (!UpdateCheck.due(saved.checkForUpdates, saved.lastUpdateCheck, now)) return@launch

@@ -783,24 +783,29 @@ fun DiagnosticsDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** Says there is a newer version, with its address in text for devices that have no browser. */
+/** Offers the newer version, with GitHub as the way out when that fails; its address is in text for devices with no browser. */
 @Composable
 fun UpdateDialog(vm: AppViewModel) {
     val version by vm.newVersion.collectAsStateWithLifecycle()
     val newer = version ?: return
+    val note by vm.updateNote.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Sheet(
-        tr("New version"), { vm.newVersion.value = null },
+        tr("New version"), vm::closeUpdate,
         confirm = {
             TextButton({
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.PAGE))) }
-                vm.newVersion.value = null
-            }, Modifier.focusRequester(first).focusRing(20.dp)) { Text(tr("Open")) }
+            }, Modifier.focusRing(20.dp)) { Text(tr("Open GitHub")) }
+            TextButton(vm::updateNow, Modifier.focusRequester(first).focusRing(20.dp)) { Text(tr("Update now")) }
         },
     ) {
-        Text(tr("QuackTV %s is available.", newer) + "\n" + UpdateCheck.PAGE)
+        Column {
+            Text(tr("QuackTV %s is available.", newer))
+            note?.let { Text(it) }
+            Text(UpdateCheck.PAGE)
+        }
     }
 }
 

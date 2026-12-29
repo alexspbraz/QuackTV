@@ -25,7 +25,7 @@ android {
         targetSdk = 36
         // The offset keeps phones accepting updates over builds from before the history restarted at one commit.
         versionCode = 1000 + commits.get()
-        versionName = "1.0.3"
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

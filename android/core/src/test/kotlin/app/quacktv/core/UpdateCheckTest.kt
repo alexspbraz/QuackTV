@@ -25,4 +25,13 @@ class UpdateCheckTest {
         assertEquals(false, UpdateCheck.due(true, now - 7_200_000, now))
         assertEquals(true, UpdateCheck.due(true, now - 86_400_000, now))
     }
+
+    @Test fun takesTheChecksumOfExactlyThatFile() {
+        val apk = UpdateCheck.apk("1.2.3")
+        val hash = "a1".repeat(32)
+        assertEquals(hash, UpdateCheck.checksum("${"b".repeat(64)}  other.apk\r\n${hash.uppercase()} *$apk\r\n", apk))
+        assertEquals(null, UpdateCheck.checksum("$hash  x$apk", apk))
+        assertEquals(null, UpdateCheck.checksum("abc  $apk", apk))
+        assertEquals(null, UpdateCheck.checksum("<html>", apk))
+    }
 }

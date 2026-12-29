@@ -65,6 +65,7 @@ They list what each app can do, not what has been tested. For that, see the [Win
 | Sleep timer: 30, 60 or 90 minutes | yes | yes |
 | Small floating player | mini player | picture-in-picture (on a TV, off until switched on) |
 | Report to your own server: what is playing, playback problems, device name, a random ID and app version, sent to an address you enter; off by default | no | yes |
+| Check for a new version on start; off by default | yes, with a link to the download page | yes, with **Update now** (downloads and installs it) or a link to the download page |
 | Play on a TV from a phone, with QuackTV on an Android TV (switch it on there and type its code once) or with Google Cast | no | yes; Google Cast only plays streams that Google's player can handle (HLS and MP4, not plain .ts) |
 
 ## App

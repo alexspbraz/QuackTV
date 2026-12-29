@@ -7,6 +7,9 @@ There are two release lines, so one platform can be updated without touching the
 | Desktop (Windows) | `desktop-vX.Y.Z` | QuackTV Desktop X.Y.Z | setup.exe, win-x64.zip, SHA256SUMS.txt, and the video engine files |
 | Android | `android-vX.Y.Z` | QuackTV Android X.Y.Z | the universal APK, SHA256SUMS.txt, QuackTV-android-library-sources.tar |
 
+The Android app's **Update now** button builds its download from the tag `android-vX.Y.Z` and looks for the files
+`QuackTV-X.Y.Z-android-universal.apk` and `SHA256SUMS.txt`. Renaming any of them breaks updating.
+
 The README links to each line by searching the release page for "desktop" or "android". So never write "android"
 in the title or notes of a desktop release, or "desktop" in those of an Android release. Check both links after publishing.
 
