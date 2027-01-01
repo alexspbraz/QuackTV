@@ -1,8 +1,8 @@
 # Downloads the pinned LGPL libmpv build into native\libmpv-2.dll.
-# The copy attached to this project's desktop release comes first: the upstream maintainer deletes old builds.
+# The copy attached to this project's desktop-v1.0.0 release comes first: the upstream maintainer deletes old builds.
 # To update: bump $tag/$name/$sha from https://github.com/zhongfly/mpv-winbuild, put the SHA-256 of the DLL inside it in
-# libmpv-2.dll.sha256 (build\publish.ps1 checks what it packs against that), and follow docs/RELEASING.md,
-# which attaches the new archive and its source to the next desktop release; then point the first address there.
+# libmpv-2.dll.sha256 (build\publish.ps1 checks what it packs against that), and attach the new archive and its source
+# to desktop-v1.0.0 as docs/RELEASING.md describes.
 $ErrorActionPreference = 'Stop'
 $tag  = '2026-12-31-26d96d4092'
 $name = 'mpv-dev-lgpl-x86_64-20261231-git-26d96d4092.7z'

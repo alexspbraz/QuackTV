@@ -18,6 +18,11 @@ You need Android Studio (the build uses its bundled Java), SDK Platform 37.2, bu
 ./gradlew :app:bundleRelease    # .aab for Google Play (run it on its own, not together with assemble)
 ```
 
+NextLib, which holds FFmpeg and the other native decoder libraries, is committed as a built file in `app/libs`, so a normal
+build does not rebuild it. To rebuild it, run `tools/build-nextlib.sh` in an Ubuntu 24.04 container; the top of the script has
+the commands. If you change the version of Media3, NextLib or one of those libraries, also update the script, the file in
+`app/libs` and its name in `app/build.gradle.kts`, `tools/engine-sources.sh` and `THIRD-PARTY-NOTICES.md`.
+
 ## Signing a release
 
 Make a key once and keep it somewhere safe outside the repository. If you lose it, you cannot update existing installs.

@@ -4,7 +4,7 @@ There are two release lines, so one platform can be updated without touching the
 
 | Line | Tag | Title | Files |
 |---|---|---|---|
-| Desktop (Windows) | `desktop-vX.Y.Z` | QuackTV Desktop X.Y.Z | setup.exe, win-x64.zip, SHA256SUMS.txt, and the video engine files |
+| Desktop (Windows) | `desktop-vX.Y.Z` | QuackTV Desktop X.Y.Z | setup.exe, win-x64.zip, SHA256SUMS.txt |
 | Android | `android-vX.Y.Z` | QuackTV Android X.Y.Z | the universal APK, SHA256SUMS.txt, QuackTV-android-library-sources.tar |
 
 The Android app's **Update now** button builds its download from the tag `android-vX.Y.Z` and looks for the files
@@ -23,12 +23,12 @@ in the title or notes of a desktop release, or "desktop" in those of an Android 
 
 1. `windows\tools\fetch-libmpv.ps1`, then `windows\build\publish.ps1`. Both stop if the video engine is not the expected one.
    To move to a new engine version, change the archive's address and checksum in `fetch-libmpv.ps1`, and put the SHA-256 of the
-   new `libmpv-2.dll` in `windows/tools/libmpv-2.dll.sha256`.
+   new `libmpv-2.dll` in `windows/tools/libmpv-2.dll.sha256`. Update the versions in `windows/THIRD-PARTY-NOTICES.md` too.
 2. Make `SHA256SUMS.txt` for the two downloads (`sha256sum`; the build script's own step needs PowerShell's `Get-FileHash`).
-3. Attach the engine files **to every release that ships a new engine version**: the `mpv-dev-lgpl-…7z` that
-   `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. In the notes, say that these files are the video
-   engine's source and that users do not need to download them. A later release with the same engine may link to them instead,
-   so do not delete the release that holds them.
+3. For every new engine version, add its files to the `desktop-v1.0.0` release: the `mpv-dev-lgpl-…7z` that
+   `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. Never delete that release, because the build script
+   and the third-party notices point to it. Link to it from the new release's notes, and explain there that the files are the
+   video engine and its source, which users do not need to download.
 4. `gh release create desktop-vX.Y.Z --draft --title "QuackTV Desktop X.Y.Z" --notes-file notes.md <files>`
 
 ## Android
