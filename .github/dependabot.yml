@@ -28,3 +28,6 @@ updates:
         update-types: [minor, patch]
         # One PR each: Guava comes in -jre and -android flavours, and Media3 needs a playback test with NextLib.
         exclude-patterns: ["com.google.guava:*", "androidx.media3:*"]
+    ignore:
+      # Held on purpose in app/build.gradle.kts for the Room migration test.
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-serialization-core"
