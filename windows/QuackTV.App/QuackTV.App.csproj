@@ -20,7 +20,7 @@
     <!-- Only for licensed streams; its runtime is part of Windows 11. -->
     <!-- Only to draw the "Add from phone" code. -->
     <PackageReference Include="QRCoder" Version="1.10.0" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
   <ItemGroup>

@@ -4,9 +4,9 @@
 # libmpv-2.dll.sha256 (build\publish.ps1 checks what it packs against that), and follow docs/RELEASING.md,
 # which attaches the new archive and its source to the next desktop release; then point the first address there.
 $ErrorActionPreference = 'Stop'
-$tag  = '2026-12-17-af46702b05'
-$name = 'mpv-dev-lgpl-x86_64-20261217-git-af46702b05.7z'
-$sha  = '8731bbbfa08b2359b45eb53579ac22e37c1637cbf1bcdafd10f423db8ff1f61c'
+$tag  = '2026-12-31-26d96d4092'
+$name = 'mpv-dev-lgpl-x86_64-20261231-git-26d96d4092.7z'
+$sha  = '701a6a094c39c90fb9d85b6a5c01bf43f2f0b01529b8c5fc6e27ea8ceeaffbe7'
 $sources = @(
     "https://github.com/alexspbraz/QuackTV/releases/download/desktop-v1.0.0/$name"
     "https://github.com/zhongfly/mpv-winbuild/releases/download/$tag/$name"

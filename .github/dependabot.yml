@@ -5,13 +5,26 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   # NuGet: the Windows app, the shared library and their tests.
   - package-ecosystem: nuget
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   # The Android app's version catalogue and Gradle wrapper.
   - package-ecosystem: gradle
     directory: /android
     schedule:
       interval: monthly
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+        # One PR each: Guava comes in -jre and -android flavours, and Media3 needs a playback test with NextLib.
+        exclude-patterns: ["com.google.guava:*", "androidx.media3:*"]

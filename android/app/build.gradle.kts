@@ -103,7 +103,8 @@ dependencies {
     implementation(libs.media3.rtmp)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
-    implementation(libs.nextlib)
+    // Built by tools/build-nextlib.sh: upstream pins older native libraries.
+    implementation(files("libs/nextlib-media3ext-1.11.2-0.19.0-quack.aar"))
     implementation(libs.okhttp)
     implementation(libs.zxing) // only to draw the "Add from phone" code
     implementation(libs.coil.compose)
