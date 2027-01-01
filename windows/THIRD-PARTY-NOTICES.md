@@ -17,7 +17,7 @@ The Android app has [its own list](../android/THIRD-PARTY-NOTICES.md).
 
 QuackTV loads `libmpv-2.dll` at run time, so you can replace it with any compatible build.
 
-The license texts for libmpv and FFmpeg are in `shared/licenses/` (`licenses/` in the downloads). The desktop release that first ships this build has, beside the downloads, a copy of the
+The license texts for libmpv and FFmpeg are in `shared/licenses/` (`licenses/` in the downloads). This project's `desktop-v1.0.0` release holds a copy of the
 exact binary, with the mpv (`26d96d4092`) and FFmpeg (`bb18a56c4`) source it was built from. The build scripts, and the
 sources of the other libraries linked into it, are at https://github.com/zhongfly/mpv-winbuild (release `2026-12-31-26d96d4092`).
 
