@@ -21,14 +21,14 @@ in the title or notes of a desktop release, or "desktop" in those of an Android 
 
 ## Desktop
 
-1. `windows\tools\fetch-libmpv.ps1`, then `windows\build\publish.ps1`. Both stop if the video engine is not the expected one.
-   To move to a new engine version, change the archive's address and checksum in `fetch-libmpv.ps1`, and put the SHA-256 of the
-   new `libmpv-2.dll` in `windows/tools/libmpv-2.dll.sha256`. Update the versions in `windows/THIRD-PARTY-NOTICES.md` too.
+1. `windows\tools\fetch-libmpv.ps1 -Release`, then `windows\build\publish.ps1`. Both stop if the video engine is not the expected one.
+   To move to a new engine version, change the names and checksums in `fetch-libmpv.ps1`, put the SHA-256 of the new
+   `libmpv-2.dll` in `windows/tools/libmpv-2.dll.sha256`, and place the new mpv and FFmpeg source archives in
+   `windows/native/release/`, with no older ones beside them. Update the versions in `windows/THIRD-PARTY-NOTICES.md` too.
 2. Make `SHA256SUMS.txt` for the two downloads (`sha256sum`; the build script's own step needs PowerShell's `Get-FileHash`).
-3. For every new engine version, add its files to the `desktop-v1.0.0` release: the `mpv-dev-lgpl-…7z` that
-   `fetch-libmpv.ps1` names, and the matching mpv and FFmpeg source archives. Never delete that release, because the build script
-   and the third-party notices point to it. Link to it from the new release's notes, and explain there that the files are the
-   video engine and its source, which users do not need to download.
+3. Attach to every release, beside the two downloads, the three engine files that `publish.ps1` put in `windows/dist/`:
+   `mpv-dev-lgpl-…7z`, `mpv-source-…` and `ffmpeg-source-…`. Say in the notes that they are the video engine and its
+   source, which users do not need to download.
 4. `gh release create desktop-vX.Y.Z --draft --title "QuackTV Desktop X.Y.Z" --notes-file notes.md <files>`
 
 ## Android

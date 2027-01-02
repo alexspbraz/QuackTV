@@ -2,7 +2,8 @@
 #   QuackTV-<version>-win-x64.zip     portable
 #   QuackTV-<version>-setup.exe       only if Inno Setup 6 is installed
 #   SHA256SUMS.txt
-# Run tools\fetch-libmpv.ps1 first.
+#   the video engine's archive and source, which every release carries
+# Run tools\fetch-libmpv.ps1 -Release first.
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot   # windows\
@@ -13,6 +14,8 @@ if (-not (Test-Path "$root\native\libmpv-2.dll")) { throw 'native\libmpv-2.dll i
 if ((Get-FileHash "$root\native\libmpv-2.dll" -Algorithm SHA256).Hash -ne (Get-Content "$root\tools\libmpv-2.dll.sha256" -Raw).Trim()) {
     throw 'native\libmpv-2.dll is not the pinned build. Run tools\fetch-libmpv.ps1.'
 }
+$engine = @(Get-ChildItem "$root\native\release" -File -ErrorAction SilentlyContinue)
+if ($engine.Count -lt 3) { throw 'The engine''s archive and sources are missing. Run tools\fetch-libmpv.ps1 -Release.' }
 $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Select-Object -First 1
 
 if (-not $SkipTests) {
@@ -52,6 +55,7 @@ if ($iscc) {
 else { Write-Warning 'Inno Setup 6 not found: no installer built.' }
 
 New-Zip $app
+$engine | Copy-Item -Destination $dist
 
 Get-ChildItem $dist -File | Where-Object Extension -In '.zip', '.exe' | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
