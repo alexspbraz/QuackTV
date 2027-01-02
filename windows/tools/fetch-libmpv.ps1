@@ -20,7 +20,9 @@ $work = Join-Path ([IO.Path]::GetTempPath()) "quacktv-libmpv-$([guid]::NewGuid()
 New-Item -ItemType Directory $work, "$work\out", $native, $keep -Force | Out-Null
 
 # Whichever release of this project has it: old releases are removed, so no tag is named.
-try { $assets = (Invoke-RestMethod 'https://api.github.com/repos/alexspbraz/QuackTV/releases?per_page=30').assets }
+# With a token, where there is one: without it the limit is per address, which build runners share.
+$headers = if ($env:GITHUB_TOKEN) { @{ Authorization = "Bearer $env:GITHUB_TOKEN" } } else { @{} }
+try { $assets = (Invoke-RestMethod 'https://api.github.com/repos/alexspbraz/QuackTV/releases?per_page=30' -Headers $headers).assets }
 catch { $assets = @(); Write-Warning "This project's releases could not be listed: $_" }
 
 # The file in native\release, downloaded first if it is not there. Checked wherever it came from.

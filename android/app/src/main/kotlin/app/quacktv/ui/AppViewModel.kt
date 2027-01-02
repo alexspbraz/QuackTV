@@ -466,7 +466,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshAndRetry(failed: Channel, session: Int): Boolean {
         val wanted = chosen ?: return false
         val id = failed.playlistId
-        if (!refreshes.allow(id, choice, SystemClock.elapsedRealtime())) return false
+        // One at a time: a download slower than the five minutes between them must not be doubled.
+        if (fetching || !refreshes.allow(id, choice, SystemClock.elapsedRealtime())) return false
         notice(tr("Refreshing the playlist…"))
         fetching = true
         try {

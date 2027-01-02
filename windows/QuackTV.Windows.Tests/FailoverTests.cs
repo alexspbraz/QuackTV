@@ -170,6 +170,25 @@ public sealed class FailoverTests : IDisposable
         Assert.Equal(before, asked);
     });
 
+    [Fact]
+    public void A_channel_still_opening_is_given_up_with_its_playlist() => OnUiThread(async () =>
+    {
+        var silent = new TcpListener(IPAddress.Loopback, 0); // accepts and never answers
+        silent.Start();
+        using var player = new PlayerViewModel(() => 0, new AppSettings(), () => { }, () => { })
+        {
+            EngineOverrides = new Dictionary<string, string> { ["vo"] = "null", ["ao"] = "null" },
+        };
+        player.Play(new ChannelEntry("News", $"http://127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}/live") { Kind = ChannelKind.Live });
+        await Task.Delay(1500);
+        Assert.True(player.ShowPause);
+
+        player.StopRetrying();
+
+        Assert.False(player.ShowPause);
+        silent.Stop();
+    });
+
     private void Watch(string channel, string expected, Action? change) => OnUiThread(async () =>
     {
         var library = new Library(Path.Combine(_dir, "t.db"));

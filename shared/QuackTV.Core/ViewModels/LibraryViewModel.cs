@@ -634,11 +634,15 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
 
     private async Task<bool> RefreshAndRetryAsync(long playlistId, string key, Func<bool>? stillWanted, Action? refreshing)
     {
-        if (_chosen is null || !_refreshes.Allow(playlistId, _choice, DateTimeOffset.UtcNow)) return false;
+        if (_chosen is null || _fetchingForFailure || !_refreshes.Allow(playlistId, _choice, DateTimeOffset.UtcNow)) return false;
         refreshing?.Invoke();
         // Without the guide: loading that can take minutes, and someone is waiting for a picture.
         _fetchingForFailure = true;
-        try { await RefreshChannelsAsync(playlistId); }
+        try
+        {
+            // Cancelled: the playlist was deleted or its address changed, so what is stored is not to be played.
+            if ((await RefreshChannelsAsync(playlistId)).Cancelled) return true;
+        }
         finally { _fetchingForFailure = false; }
         _ = UpdateGuideIfDueAsync(playlistId);
         var row = await ChosenRowAsync(playlistId);
@@ -655,7 +659,9 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     {
         if (_fetchingForFailure) return false;
         var playing = _playing ?? 0;
-        var now = await Task.Run(() => _library.Get(playlistId, key, playing)?.Url == failed.Url ? null : _library.Row(playlistId, key));
+        // A moved channel of an M3U list has a new key: its name then finds it.
+        var now = await Task.Run(() => _library.Get(playlistId, key, playing)?.Url == failed.Url ? null : _library.Row(playlistId, key)
+            ?? _library.Channels(playlistId, ChannelFilter.All, failed.Name, Section.Live).FirstOrDefault(r => r.Name == failed.Name));
         if (now is null || _library.Get(playlistId, now.Key, now.Id) is not { } entry || entry.Url == failed.Url) return false;
         if (_current != (playlistId, key) || stillWanted?.Invoke() == false) return true;
         Play(now, playlistId, retry: true);

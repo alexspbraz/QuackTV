@@ -140,9 +140,32 @@ public sealed class LibraryViewModelTests : IDisposable
 
         File.WriteAllText(list, "#EXTINF:-1,News\nhttp://new-host/News\n");
         await _model.RefreshAsync(_model.Playlists.Single().Id);
-        await _model.PlayOtherVersionAsync(_played[^1]);
+        await _model.PlayOtherVersionAsync(_played[^1], otherVersions: false);
 
         Assert.Equal("http://new-host/News", _played[^1].Url);
+    }
+
+    [Fact]
+    public async Task A_playlist_deleted_during_its_refresh_is_not_played_again()
+    {
+        using var hang = new ManualResetEventSlim();
+        var asked = 0;
+        using var web = new WebFake(_ =>
+        {
+            if (Interlocked.Increment(ref asked) > 1) hang.Wait(TimeSpan.FromSeconds(20));
+            return (200, Encoding.UTF8.GetBytes("#EXTM3U\n#EXTINF:-1,TVI\nhttp://host/1\n"), null);
+        });
+        await _model.SaveAsync(null, "tv", web.Address + "/list", 0);
+        await Until(() => Shown.Length == 1);
+        _model.Play(_model.Channels[0]);
+
+        var refreshing = _model.PlayOtherVersionAsync(_played[^1]);
+        await Until(() => asked > 1);
+        await _model.RemoveAsync(_model.Playlists.Single());
+        hang.Set();
+        await refreshing;
+
+        Assert.Single(_played);
     }
 
     [Fact]

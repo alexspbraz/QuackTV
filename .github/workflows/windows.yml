@@ -22,6 +22,8 @@ jobs:
       # The pinned video engine, checked against its SHA256. The tests play files with it.
       - run: windows/tools/fetch-libmpv.ps1
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: dotnet build windows/QuackTV.App -warnaserror
       - run: dotnet test shared/QuackTV.Tests --blame-hang-timeout 180s --blame-hang-dump-type none --logger "console;verbosity=detailed"
       - run: dotnet test windows/QuackTV.Windows.Tests --blame-hang-timeout 180s --blame-hang-dump-type none --logger "console;verbosity=detailed"

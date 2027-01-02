@@ -701,10 +701,10 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         if (resume is { } last) PlayAgain(last);
     }
 
-    /// <summary>Gives up the later retries of a channel that is gone; one that is playing goes on.</summary>
+    /// <summary>Gives up a channel that is gone, waiting for a retry or still opening; one that is playing goes on.</summary>
     public void StopRetrying()
     {
-        if (!Active) _retry.Stop();
+        if (!_loaded && !_protectedActive) StopPlayback();
     }
 
     // With the player it belongs to.
