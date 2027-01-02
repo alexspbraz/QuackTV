@@ -11,7 +11,7 @@ QuackTV reads M3U playlists (an address or a file) and Xtream Codes logins. You 
 - TV guide with programme reminders.
 - Films and series are shown with their posters, and series are grouped into shows, seasons and episodes.
 - Go back to the last channel, set a sleep timer, or show the stream information over the picture.
-- If a live channel fails, QuackTV tries the same channel in another quality, if the playlist has one. If none of them plays, it refreshes the playlist and tries again. You can turn this off in Settings.
+- If a live channel fails, QuackTV tries the same channel in another quality, if the playlist has one. If none of them plays, it refreshes the playlist and tries again. You can turn off trying other qualities in Settings.
 - If a live channel's picture freezes while the sound goes on, QuackTV reloads the channel. This is part of automatic reconnect, which is on by default. If a stream cannot be reached, QuackTV tells you.
 - On Android, you can send what is playing on your phone to a TV. This works with QuackTV on an Android TV (switch it on in QuackTV's Settings on the TV, then type the TV's code on the phone once) and with Google Cast. Some IPTV streams do not play on a Chromecast.
 
