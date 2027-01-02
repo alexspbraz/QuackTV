@@ -82,6 +82,43 @@ public class PlaybackLogicTests
     }
 
     [Fact]
+    public void A_given_up_channel_is_tried_later_for_ten_minutes()
+    {
+        var policy = new ReconnectPolicy();
+        Assert.Equal(Enumerable.Repeat<double?>(30, 20).Append(null), Enumerable.Range(0, 21).Select(_ => policy.Later()?.TotalSeconds));
+        policy.Reset();
+        Assert.NotNull(policy.Later());
+        for (var i = 0; i < 30; i++) policy.Later();
+
+        // A moment of picture does not start the count again, or a stream that keeps dropping is retried all night.
+        policy.Playing(Start);
+        policy.Next(Start.AddSeconds(5));
+        Assert.Null(policy.Later());
+        // Two stable minutes do.
+        policy.Playing(Start.AddSeconds(10));
+        policy.Next(Start.AddSeconds(130));
+        Assert.NotNull(policy.Later());
+    }
+
+    [Fact]
+    public void A_playlist_is_refreshed_twice_for_a_choice_and_not_over_and_over()
+    {
+        var budget = new RefreshBudget();
+        bool At(long playlist, int choice, int minutes) => budget.Allow(playlist, choice, Start.AddMinutes(minutes));
+
+        Assert.True(At(1, 1, 0));
+        Assert.False(At(1, 1, 4));
+        Assert.True(At(1, 1, 5));
+        Assert.False(At(1, 1, 30));
+        Assert.False(At(1, 2, 19)); // another channel: a quarter of an hour after the latest download
+        Assert.True(At(1, 2, 20));
+        Assert.True(At(2, 2, 20)); // each playlist has its own
+        Assert.True(At(1, 2, 25));
+        Assert.False(At(1, 2, 84));
+        Assert.True(At(1, 2, 85)); // the same channel, an hour later: a new pair
+    }
+
+    [Fact]
     public void Reads_the_track_list()
     {
         const string json = """

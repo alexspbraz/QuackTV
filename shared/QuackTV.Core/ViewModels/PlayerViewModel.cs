@@ -654,15 +654,24 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
         Unreachable = error is null || error == "loading failed" || error == L.T("the stream stopped responding");
         // A recording that simply finished has not failed.
         if (_last is not { } gone || !failed && !ReconnectPolicy.Applies(gone.Url, failed: false, gone.Channel?.Kind)) return;
+        // The notice stays up meanwhile; anything that stops or changes playback stops this timer.
+        if (_settings.AutoReconnect && Unreachable && gone.Channel is { Kind: ChannelKind.Live } && _reconnect.Later() is { } later)
+        {
+            _retry.Interval = later;
+            _retry.Start();
+        }
         _failure = (Status, Unreachable && ReconnectPolicy.Applies(gone.Url, failed: true)
             ? L.T("The provider may be down, or the address may have changed. Try again, or choose something else.")
             : L.T("Try again, or choose something else. If it never plays, try turning off hardware decoding in Settings."));
-        if (_settings.SwitchVersions && LiveChannelFailed is { } other && gone.Channel is { Kind: ChannelKind.Live } channel) other(channel);
+        if ((_settings.SwitchVersions || Unreachable) && LiveChannelFailed is { } other && gone.Channel is { Kind: ChannelKind.Live } channel) other(channel);
         else ShowFailure();
     }
 
     /// <summary>Changes with every start and stop, so that late work can tell it is no longer wanted.</summary>
     public int Session { get; private set; }
+
+    /// <summary>A stream is open and delivering, so work started by an earlier failure should leave it alone.</summary>
+    public bool Recovered => Active && _loaded;
 
     /// <summary>Whether what was given up on last could not be fetched, rather than not be played.</summary>
     public bool Unreachable { get; private set; }

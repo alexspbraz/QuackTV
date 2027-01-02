@@ -78,12 +78,55 @@ public sealed class LibraryViewModelTests : IDisposable
 
         while (await _model.PlayOtherVersionAsync(_played[^1]) is not null) { }
 
-        // Not refreshed a second time so soon.
-        Assert.Equal(["TVI", "TVI HD", "TVI SD", "TVI", "TVI HD", "TVI SD"], _played.Select(c => c.Name));
+        // Not refreshed a second time so soon: back to the chosen one, once, for the later retries to be on it.
+        Assert.Equal(["TVI", "TVI HD", "TVI SD", "TVI", "TVI HD", "TVI SD", "TVI"], _played.Select(c => c.Name));
+        Assert.Null(await _model.PlayOtherVersionAsync(_played[^1]));
+        Assert.Equal(7, _played.Count);
 
         // Only what the user chose is history.
         await _model.HistorySaved;
         Assert.Equal(["TVI"], _library.Channels(_model.Playlists.Single().Id, ChannelFilter.Recent, null).Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task With_other_versions_off_a_channel_that_cannot_be_fetched_still_refreshes()
+    {
+        await _model.OpenPlaylistFileAsync(WriteList("tv", "TVI", "TVI SD"));
+        await Until(() => Shown.Length == 2);
+        _model.Play(_model.Channels.Single(c => c.Name == "TVI"));
+        var refreshed = false;
+
+        Assert.Null(await _model.PlayOtherVersionAsync(_played[^1], refreshing: () => refreshed = true, otherVersions: false));
+
+        Assert.True(refreshed);
+        Assert.Equal(["TVI", "TVI"], _played.Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task A_slow_refresh_is_not_lost_to_a_retry_that_fails_meanwhile()
+    {
+        using var hang = new ManualResetEventSlim();
+        var asked = 0;
+        using var web = new WebFake(_ =>
+        {
+            var again = Interlocked.Increment(ref asked) > 1;
+            if (again) hang.Wait(TimeSpan.FromSeconds(20));
+            var host = again ? "new-host" : "old-host";
+            return (200, Encoding.UTF8.GetBytes($"#EXTM3U\n#EXTINF:-1,TVI\nhttp://{host}/1\n#EXTINF:-1,TVI HD\nhttp://{host}/2\n"), null);
+        });
+        await _model.SaveAsync(null, "tv", web.Address + "/list", 0);
+        await Until(() => Shown.Length == 2);
+        _model.Play(_model.Channels.Single(c => c.Name == "TVI"));
+        await _model.PlayOtherVersionAsync(_played[^1]);
+
+        var refreshing = _model.PlayOtherVersionAsync(_played[^1]);
+        await Until(() => asked > 1);
+        await _model.PlayOtherVersionAsync(_played[^1]); // the retry of the other version fails too
+        Assert.Equal(2, _played.Count);
+        hang.Set();
+        await refreshing;
+
+        Assert.Equal("http://new-host/1", _played[^1].Url);
     }
 
     [Fact]

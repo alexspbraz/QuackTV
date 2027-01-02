@@ -91,6 +91,41 @@ public sealed class FailoverTests : IDisposable
         Assert.Equal(2, _requests.Count(p => p == "/list.m3u"));
     }
 
+    [Fact]
+    public void A_refused_channel_comes_back_by_itself() => OnUiThread(async () =>
+    {
+        var refused = true;
+        var asked = 0;
+        using var web = new HttpListener();
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var root = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}";
+        probe.Stop();
+        web.Prefixes.Add(root + "/");
+        web.Start();
+        _ = Task.Run(async () =>
+        {
+            while (web.IsListening)
+            {
+                var context = await web.GetContextAsync();
+                Interlocked.Increment(ref asked);
+                context.Response.StatusCode = refused ? 403 : 200;
+                if (!refused) context.Response.OutputStream.Write(_sound);
+                context.Response.Close();
+            }
+        });
+        using var player = new PlayerViewModel(() => 0, new AppSettings(), () => { }, () => { })
+        {
+            EngineOverrides = new Dictionary<string, string> { ["vo"] = "null", ["ao"] = "null" },
+        };
+        player.Play(new ChannelEntry("News", root + "/live") { Kind = ChannelKind.Live });
+        await Until(() => player.HasNotice);
+        refused = false;
+        var before = asked;
+
+        await Until(() => asked > before && !player.HasNotice);
+    });
+
     private void Watch(string channel, string expected, Action? change) => OnUiThread(async () =>
     {
         var library = new Library(Path.Combine(_dir, "t.db"));
@@ -109,7 +144,7 @@ public sealed class FailoverTests : IDisposable
         player.LiveChannelFailed = async failed =>
         {
             var session = player.Session;
-            if (await model.PlayOtherVersionAsync(failed, () => player.Session == session,
+            if (await model.PlayOtherVersionAsync(failed, () => player.Session == session && !player.Recovered,
                     () => { _output.WriteLine("status: refreshing"); }, player.Unreachable) is var (from, to))
                 player.Switched(from, to);
             else if (player.Session == session) player.ShowFailure();

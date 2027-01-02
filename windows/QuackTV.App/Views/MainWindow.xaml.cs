@@ -64,8 +64,8 @@ public partial class MainWindow : Window
         _player.LiveChannelFailed = async channel =>
         {
             var session = _player.Session;
-            if (await model.PlayOtherVersionAsync(channel, () => _player.Session == session,
-                    () => _player.Announce(L.T("Refreshing the playlist…")), _player.Unreachable) is var (failed, next))
+            if (await model.PlayOtherVersionAsync(channel, () => _player.Session == session && !_player.Recovered,
+                    () => _player.Announce(L.T("Refreshing the playlist…")), _player.Unreachable, settings.SwitchVersions) is var (failed, next))
                 _player.Switched(failed, next);
             else if (_player.Session == session) _player.ShowFailure(); // nothing left to try
         };

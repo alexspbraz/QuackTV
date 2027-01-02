@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using QuackTV.Core.Epg;
 using QuackTV.Core.Logging;
+using QuackTV.Core.Playback;
 using QuackTV.Core.Playlists;
 using QuackTV.Core.Settings;
 using QuackTV.Core.Storage;
@@ -588,27 +589,28 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
     private readonly HashSet<(long, string)> _failed = [];
     private bool _unreachable; // one of them could not be fetched, so a fresh playlist may help
 
-    // What the user chose, and when each playlist was last refreshed because nothing in it would play.
+    // What the user chose, and how often each playlist was refreshed because nothing in it would play.
     private (string Key, string Name)? _chosen;
-    private readonly Dictionary<long, DateTimeOffset> _forced = [];
-    private static readonly TimeSpan ForcedRefreshGap = TimeSpan.FromMinutes(15);
+    private readonly RefreshBudget _refreshes = new();
+    private int _choice; // tells a new choice from another try at the same one
+    private bool _wentBack; // playback already returned to the chosen channel since the last choice or refresh
+    private bool _fetchingForFailure; // going back meanwhile would start playback anew and the fresh address would be dropped
 
     /// <summary>
     /// The live channel playing has failed: plays the same channel in another quality, from the same playlist. With
-    /// none left, the playlist is refreshed and the chosen channel is tried again, at most once in a quarter of an
-    /// hour: with the network or the provider down everything fails, and downloading over and over can get an
-    /// account blocked. Returns the two names after a change of version, otherwise null.
+    /// none left, the playlist is refreshed and the chosen channel is tried again, as often as
+    /// <see cref="RefreshBudget"/> allows. Returns the two names after a change of version, otherwise null.
     /// </summary>
     /// <param name="stillWanted">False once the user has stopped or started something else.</param>
     /// <param name="unreachable">False when the stream arrived but could not be played: a refresh would not change that.</param>
     public async Task<(string Failed, string Next)?> PlayOtherVersionAsync(ChannelEntry failed,
-        Func<bool>? stillWanted = null, Action? refreshing = null, bool unreachable = true)
+        Func<bool>? stillWanted = null, Action? refreshing = null, bool unreachable = true, bool otherVersions = true)
     {
         if (_current is not var (playlistId, key)) return null;
         _failed.Add((playlistId, key));
         _unreachable |= unreachable;
         var wanted = ChannelMatcher.Version(failed.Name);
-        var next = wanted.Key.Length == 0 ? null : await Task.Run(() => _library
+        var next = !otherVersions || wanted.Key.Length == 0 ? null : await Task.Run(() => _library
             .Channels(playlistId, ChannelFilter.All, wanted.Word, Section.Live)
             .Where(r => r is { IsFolder: false, Protected: false } && !_failed.Contains((playlistId, r.Key)))
             .Select(r => (Row: r, Version: ChannelMatcher.Version(r.Name)))
@@ -620,29 +622,49 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         if (_current != (playlistId, key) || stillWanted?.Invoke() == false) return null;
         if (next is null)
         {
-            if (_unreachable) await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing);
+            // Without a refresh, the later retries belong on what was chosen, not on the last version tried.
+            if (_unreachable && !await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing))
+                await BackToChosenAsync(playlistId, key, stillWanted);
             return null;
         }
         Play(next, playlistId, retry: true);
         return (failed.Name, next.Name);
     }
 
-    private async Task RefreshAndRetryAsync(long playlistId, string key, Func<bool>? stillWanted, Action? refreshing)
+    private async Task<bool> RefreshAndRetryAsync(long playlistId, string key, Func<bool>? stillWanted, Action? refreshing)
     {
-        if (_chosen is not var (chosenKey, name)) return;
-        if (_forced.TryGetValue(playlistId, out var last) && DateTimeOffset.UtcNow - last < ForcedRefreshGap) return;
-        _forced[playlistId] = DateTimeOffset.UtcNow;
+        if (_chosen is null || !_refreshes.Allow(playlistId, _choice, DateTimeOffset.UtcNow)) return false;
         refreshing?.Invoke();
         // Without the guide: loading that can take minutes, and someone is waiting for a picture.
-        await RefreshChannelsAsync(playlistId);
+        _fetchingForFailure = true;
+        try { await RefreshChannelsAsync(playlistId); }
+        finally { _fetchingForFailure = false; }
         _ = UpdateGuideIfDueAsync(playlistId);
-        // A channel's key can change with its address; its name then finds it.
-        var row = await Task.Run(() => _library.Row(playlistId, chosenKey)
-            ?? _library.Channels(playlistId, ChannelFilter.All, name, Section.Live).FirstOrDefault(r => r.Name == name));
-        if (row is null || _current != (playlistId, key) || stillWanted?.Invoke() == false) return;
+        var row = await ChosenRowAsync(playlistId);
+        if (row is null || _current != (playlistId, key) || stillWanted?.Invoke() == false) return true;
         _failed.Clear();
         _unreachable = false;
+        _wentBack = false;
         Play(row, playlistId, retry: true);
+        return true;
+    }
+
+    // Once only: starting a channel starts its retry count again.
+    private async Task BackToChosenAsync(long playlistId, string key, Func<bool>? stillWanted)
+    {
+        if (_wentBack || _fetchingForFailure || _chosen is not var (chosenKey, _) || chosenKey == key) return;
+        var row = await ChosenRowAsync(playlistId);
+        if (row is null || _current != (playlistId, key) || stillWanted?.Invoke() == false) return;
+        _wentBack = true;
+        Play(row, playlistId, retry: true);
+    }
+
+    // A channel's key can change with its address; its name then finds it.
+    private async Task<ChannelRow?> ChosenRowAsync(long playlistId)
+    {
+        if (_chosen is not var (key, name)) return null;
+        return await Task.Run(() => _library.Row(playlistId, key)
+            ?? _library.Channels(playlistId, ChannelFilter.All, name, Section.Live).FirstOrDefault(r => r.Name == name));
     }
 
     public void Play(ChannelRow row)
@@ -656,6 +678,8 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         _failed.Clear();
         _unreachable = false;
         _chosen = (row.Key, row.Name);
+        _choice++;
+        _wentBack = false;
         Play(row, playlist.Id);
     }
 
