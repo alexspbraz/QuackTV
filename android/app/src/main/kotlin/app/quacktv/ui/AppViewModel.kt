@@ -21,6 +21,7 @@ import app.quacktv.cast.sendToTv
 import app.quacktv.cast.stopChromecast
 import app.quacktv.core.CastRequest
 import app.quacktv.core.ChannelMatcher
+import app.quacktv.core.RefreshBudget
 import app.quacktv.core.TvLink
 import android.widget.Toast
 import kotlinx.coroutines.withContext
@@ -414,9 +415,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // What the user chose: CH+/- goes on from there, as a replacement may not be in the list.
     private var chosen: Channel? = null
     /** When each playlist was last refreshed because nothing in it would play. */
-    private val forced = mutableMapOf<Long, Long>()
+    private val refreshes = RefreshBudget()
+    /** Counts the channels the user chose, so a new choice is told from another try at the same one. */
+    private var choice = 0
     /** Whether any version tried since the user chose could not be fetched. */
     private var unreachable = false
+    /** Whether playback already went back to the chosen channel since the last choice or refresh. */
+    private var wentBack = false
 
     /** The live channel playing has failed: plays the same channel in another quality, from the same playlist. */
     private fun playOtherVersion(failed: Channel, connection: Boolean) {
@@ -425,7 +430,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             failedVersions.add(failed.playlistId to failed.key)
             val wanted = ChannelMatcher.version(failed.name)
-            val next = if (wanted.key.isEmpty()) null else dao.channelRows(rowsSql(ChannelQuery(failed.playlistId, search = wanted.word, kind = Kind.LIVE, playable = true)))
+            val next = if (!settings.value.switchVersions || wanted.key.isEmpty()) null else dao.channelRows(rowsSql(ChannelQuery(failed.playlistId, search = wanted.word, kind = Kind.LIVE, playable = true)))
                 .filter { (it.playlistId to it.key) !in failedVersions }
                 .map { it to ChannelMatcher.version(it.name) }
                 .filter { it.second.key == wanted.key }
@@ -434,7 +439,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (starting || engine.session != session) return@launch
             if (next == null) {
                 // A protected or undecodable channel would fail the same after a refresh.
-                if (unreachable) refreshAndRetry(failed, session)
+                // Without a refresh, the retries belong on what was chosen, not on the last version tried.
+                if (unreachable && !refreshAndRetry(failed, session)) backToChosen(failed, session)
                 return@launch
             }
             // Not a system notice: that would lie over the banner and the controls.
@@ -453,15 +459,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Refreshes the playlist and tries the chosen channel again, at most once in a quarter of an hour: with the network
-     * or the provider down everything fails, and downloading over and over can get an account blocked.
+     * Refreshes the playlist and tries the chosen channel again, as often as [RefreshBudget] allows.
      */
-    private suspend fun refreshAndRetry(failed: Channel, session: Int) {
-        val wanted = chosen ?: return
+    private suspend fun refreshAndRetry(failed: Channel, session: Int): Boolean {
+        val wanted = chosen ?: return false
         val id = failed.playlistId
-        val now = SystemClock.elapsedRealtime()
-        if (forced[id]?.let { now - it < 15 * 60_000L } == true) return
-        forced[id] = now
+        if (!refreshes.allow(id, choice, SystemClock.elapsedRealtime())) return false
         notice(tr("Refreshing the playlist…"))
         try {
             // Not cancelled by closing the screen: that would leave the import half done.
@@ -473,18 +476,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Not waited for: a guide can take minutes, and someone is waiting for a picture.
         app.scope.launch { runCatching { repo.refreshGuide(id) } }
-        val found = repo.idNow(wanted) ?: return
-        if (starting || engine.session != session) return
+        val found = repo.idNow(wanted) ?: return true
+        // The channel may have come back by itself while the list was downloading.
+        if (starting || engine.session != session || player.value.playing) return true
         failedVersions.clear()
         unreachable = false
+        wentBack = false
+        play(found, zapQuery, retry = true)
+        return true
+    }
+
+    /** Once only: starting a channel starts its retry count again. */
+    private suspend fun backToChosen(failed: Channel, session: Int) {
+        val wanted = chosen ?: return
+        if (wentBack || wanted.key == failed.key) return
+        val found = repo.idNow(wanted) ?: return
+        if (starting || engine.session != session || player.value.playing) return
+        wentBack = true
         play(found, zapQuery, retry = true)
     }
 
 
     fun play(channelId: Long, from: ChannelQuery = query.value, retry: Boolean = false, started: (kind: Int) -> Unit = {}) {
         if (!retry) {
+            choice++
             failedVersions.clear()
             unreachable = false
+            wentBack = false
             phoneChose = false
         }
         // Another version tried because the chosen one failed: nobody chose it, so it is not history.

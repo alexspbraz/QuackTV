@@ -11,7 +11,7 @@ $input = "`"$dir\h264.mp4`""
 $loop = @('-loglevel', 'error', '-re', '-stream_loop', '-1', '-i', $input, '-c', 'copy')
 
 $jobs = @(
-    Start-Process python -ArgumentList '-m', 'http.server', '8780', '--bind', $Bind, '--directory', "`"$dir`"" -PassThru -WindowStyle Hidden
+    Start-Process python -ArgumentList "`"$PSScriptRoot\serve.py`"", "`"$dir`"", '8780', $Bind -PassThru -WindowStyle Hidden
     Start-Process ffmpeg -ArgumentList ($loop + @('-f', 'hls', '-hls_time', '2', '-hls_list_size', '5', '-hls_flags', 'delete_segments', "`"$dir\hls\live.m3u8`"")) -PassThru -WindowStyle Hidden
     if ($Udp) { Start-Process ffmpeg -ArgumentList ($loop + @('-f', 'mpegts', "udp://${Udp}?pkt_size=1316")) -PassThru -WindowStyle Hidden }
     if ($Rtp) { Start-Process ffmpeg -ArgumentList ($loop + @('-f', 'rtp_mpegts', "rtp://$Rtp")) -PassThru -WindowStyle Hidden }

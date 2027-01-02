@@ -49,8 +49,10 @@ They list what each app can do, not what has been tested. For that, see the [Win
 | Films resume where you stopped, if they last at least 2 minutes and you watched at least 30 seconds. The last minute, or the last 5% of a long film, counts as finished | yes | yes |
 | The playing channel is marked in the list | yes | yes |
 | Automatic reconnect, which you can turn off; it gives up after five tries if the stream keeps dropping within two minutes | yes, but not for protected channels | yes |
+| A live channel that was given up on is tried again every 30 seconds for ten minutes, with the screen kept on | no | yes, with automatic reconnect on |
+| A live channel that cannot be fetched refreshes its playlist at once, and again five minutes later | once | yes (the second time only with automatic reconnect on) |
 | A film whose connection breaks goes on from the same place | yes | yes, unless the server does not give the length of the file |
-| If a live channel fails for good, QuackTV plays the same channel in another quality from the same playlist (such as "TVI HD" or "TVI SD"). It tries each one once, HD first and 4K last. If none plays, it refreshes the playlist and tries the channel again, at most once in 15 minutes. You can turn this off | yes, but not for protected channels | yes |
+| If a live channel fails for good, QuackTV plays the same channel in another quality from the same playlist (such as "TVI HD" or "TVI SD"). It tries each one once, HD first and 4K last. If none plays, it refreshes the playlist (see above) and tries the channel again (at most once in 15 minutes on Windows, twice on Android). You can turn this off | yes, but not for protected channels | yes |
 | Start when the computer or device starts; off by default (Android 10 and later also need the "draw over other apps" permission) | yes | yes |
 | Close after 2 to 30 minutes with nothing playing and no key pressed, which returns the TV to its home screen; off by default | no | on TV |
 | A stream that never opens is reported as unreachable after one retry | yes | yes |

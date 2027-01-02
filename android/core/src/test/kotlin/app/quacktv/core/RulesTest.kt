@@ -92,6 +92,21 @@ class RedactorTest {
 }
 
 class ReconnectPolicyTest {
+    @Test fun aFailingChannelRefreshesItsPlaylistTwiceAtMost() {
+        val b = RefreshBudget()
+        val m = 60_000L
+        assertTrue(b.allow(1, choice = 1, nowMs = 0))
+        assertFalse(b.allow(1, 1, 4 * m))
+        assertTrue(b.allow(1, 1, 5 * m))
+        assertFalse(b.allow(1, 1, 60 * m)) // the same failure never starts over
+        assertFalse(b.allow(1, 2, 19 * m)) // another channel: a quarter of an hour after the latest download
+        assertTrue(b.allow(1, 2, 20 * m))
+        assertTrue(b.allow(1, 2, 25 * m))
+        assertFalse(b.allow(1, 2, 84 * m))
+        assertTrue(b.allow(1, 2, 85 * m)) // the same channel, an hour later: a new pair
+        assertTrue(b.allow(2, 2, 20 * m)) // each playlist has its own
+    }
+
     @Test fun reconnectsStreamsButNotFinishedRecordingsOrLocalFiles() {
         fun applies(u: String, failed: Boolean) = ReconnectPolicy.applies(u, failed)
         assertTrue(applies("http://h/live/1.ts", false))
@@ -108,6 +123,22 @@ class ReconnectPolicyTest {
         assertTrue(ReconnectPolicy.applies("http://h/1", true, Kind.VOD))
         assertTrue(ReconnectPolicy.applies("http://h/r", false, Kind.RADIO))
         assertFalse(ReconnectPolicy.applies("http://h/r.mp3", false, Kind.RADIO))
+    }
+
+    @Test fun aGivenUpChannelIsTriedLaterForTenMinutes() {
+        val p = ReconnectPolicy()
+        assertEquals(List(20) { 30_000L } + null, List(21) { p.later() })
+        p.reset()
+        assertEquals(30_000L, p.later())
+        repeat(30) { p.later() }
+        // A moment of picture does not start the count again, or a stream that keeps dropping is retried all night.
+        p.playing(0)
+        p.next(5_000)
+        assertEquals(null, p.later())
+        // Two stable minutes do.
+        p.playing(10_000)
+        p.next(130_000)
+        assertEquals(30_000L, p.later())
     }
 
     @Test fun backsOffAndGivesUp() {

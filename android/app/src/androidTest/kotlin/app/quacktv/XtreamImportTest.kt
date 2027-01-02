@@ -87,6 +87,6 @@ class XtreamImportTest {
         }
         assertEquals("The server refused the login. Check the username and password.", message(source(password = "wrong")))
         assertEquals("This account has expired.", message(source(user = "expired")))
-        assertEquals("Could not download. Check the address and your connection.", message("http://127.0.0.1:1/player_api.php?username=a&password=b"))
+        assertEquals(tr("Could not download. Check the address and your connection."), message("http://127.0.0.1:1/player_api.php?username=a&password=b"))
     }
 }

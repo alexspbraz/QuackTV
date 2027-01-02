@@ -36,6 +36,8 @@ class FailoverTest {
     private val root = "http://127.0.0.1:${server.localPort}"
     private val requests = Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var list = ""
+    /** Paths under /flaky/ are refused until this is set. */
+    @Volatile private var mended = false
 
     // Five minutes of silence, so a good channel keeps playing.
     private val sound = ByteArrayOutputStream().apply {
@@ -58,8 +60,9 @@ class FailoverTest {
                         val path = lines.readLine()?.split(' ')?.getOrNull(1) ?: ""
                         while (!lines.readLine().isNullOrEmpty()) Unit
                         requests.add(path)
-                        val body = if (path == "/list.m3u") list.toByteArray() else if (path.startsWith("/good/")) sound else null
-                        val status = if (body == null) "404 Not Found" else "200 OK"
+                        val good = path.startsWith("/good/") || mended && path.startsWith("/flaky/")
+                        val body = if (path == "/list.m3u") list.toByteArray() else if (good) sound else null
+                        val status = if (body != null) "200 OK" else if (path.startsWith("/flaky/")) "403 Forbidden" else "404 Not Found"
                         val out = it.getOutputStream()
                         out.write("HTTP/1.1 $status\r\nContent-Length: ${body?.size ?: 0}\r\nConnection: close\r\n\r\n".toByteArray())
                         if (body != null) out.write(body)
@@ -80,8 +83,8 @@ class FailoverTest {
         return result as T
     }
 
-    private fun waitForPlaying(path: String) {
-        val end = SystemClock.elapsedRealtime() + 90_000
+    private fun waitForPlaying(path: String, seconds: Int) {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
         var last = ""
         while (true) {
             val state = app.engine.states.value
@@ -93,7 +96,7 @@ class FailoverTest {
         }
     }
 
-    private fun watchFirst(change: () -> Unit, expected: String) = runBlocking {
+    private fun watchFirst(change: () -> Unit, expected: String, seconds: Int = 90, meanwhile: () -> Unit = {}) = runBlocking {
         serve()
         // On screen, or Android 15 refuses audio focus and nothing plays.
         val screen = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -107,7 +110,8 @@ class FailoverTest {
             val first = app.repository.dao.channelRows(rowsSql(ChannelQuery(id, kind = Kind.LIVE))).first { it.name == "TVI" }
             change()
             onMain { vm.play(first.id) }
-            waitForPlaying(expected)
+            meanwhile()
+            waitForPlaying(expected, seconds)
             // Only the channel that was chosen is history, not the versions tried for it.
             Thread.sleep(500)
             assertEquals(listOf("TVI"), app.repository.dao.channelRows(rowsSql(ChannelQuery(id, Filter.RECENT))).map { it.name })
@@ -139,5 +143,67 @@ class FailoverTest {
         // The provider moves the channel while the app is failing on the old address.
         watchFirst({ list = list("TVI" to "/good/moved", "TVI HD" to "/dead/hd") }, "/good/moved")
         assertEquals(2, requests.count { it == "/list.m3u" })
+    }
+
+    private fun waitForRetrying() {
+        val end = SystemClock.elapsedRealtime() + 60_000
+        while (!app.engine.states.value.retrying) {
+            assertTrue("never gave up, asked $requests", SystemClock.elapsedRealtime() < end)
+            Thread.sleep(100)
+        }
+    }
+
+    @Test fun aRefusedChannelComesBackByItself() {
+        list = list("TVI" to "/flaky/tvi")
+        var since = 0L
+        watchFirst({}, "/flaky/tvi") {
+            // Let the refresh and its new try fail first, so that only the later retry can bring it back.
+            val end = SystemClock.elapsedRealtime() + 60_000
+            while (requests.count { it == "/list.m3u" } < 2) {
+                assertTrue("no refresh, asked $requests", SystemClock.elapsedRealtime() < end)
+                Thread.sleep(100)
+            }
+            Thread.sleep(8_000)
+            waitForRetrying()
+            mended = true
+            since = SystemClock.elapsedRealtime()
+        }
+        Log.i("Failover", "back after ${(SystemClock.elapsedRealtime() - since) / 1000} s")
+        assertTrue(SystemClock.elapsedRealtime() - since in 5_000..45_000)
+    }
+
+    @Test fun theChosenChannelIsTriedAgainAfterItsOtherVersionFails() {
+        list = list("TVI" to "/flaky/tvi", "TVI HD" to "/dead/hd")
+        var since = 0L
+        watchFirst({}, "/flaky/tvi") {
+            val end = SystemClock.elapsedRealtime() + 60_000
+            while (requests.count { it == "/list.m3u" } < 2) {
+                assertTrue("no refresh, asked $requests", SystemClock.elapsedRealtime() < end)
+                Thread.sleep(100)
+            }
+            Thread.sleep(15_000)
+            waitForRetrying()
+            mended = true
+            since = SystemClock.elapsedRealtime()
+        }
+        assertTrue(SystemClock.elapsedRealtime() - since < 45_000)
+    }
+
+    /** Takes over five minutes: the second refresh. */
+    @Test fun anAddressMendedLaterIsFoundByTheSecondRefresh() {
+        list = list("TVI" to "/dead/tvi")
+        var since = 0L
+        watchFirst({}, "/good/later", seconds = 420) {
+            val end = SystemClock.elapsedRealtime() + 60_000
+            while (requests.count { it == "/list.m3u" } < 2) {
+                assertTrue("no first refresh, asked $requests", SystemClock.elapsedRealtime() < end)
+                Thread.sleep(100)
+            }
+            since = SystemClock.elapsedRealtime()
+            Thread.sleep(5_000)
+            list = list("TVI" to "/good/later")
+        }
+        Log.i("Failover", "second refresh after ${(SystemClock.elapsedRealtime() - since) / 1000} s")
+        assertEquals(3, requests.count { it == "/list.m3u" })
     }
 }

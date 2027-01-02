@@ -174,6 +174,29 @@ object Redactor {
     }
 }
 
+/**
+ * When a channel that cannot be fetched may download its playlist again: at once, and once more five minutes later in
+ * case the list was mended meanwhile. The same [choice] of the user's gets no more for an hour, and a new choice waits a quarter of an
+ * hour: with the network or the provider down everything fails, and downloading over and over can get an account blocked.
+ */
+class RefreshBudget {
+    private class Spent(val choice: Int, var last: Long, var again: Boolean = false)
+    private val spent = HashMap<Long, Spent>()
+
+    fun allow(playlistId: Long, choice: Int, nowMs: Long): Boolean {
+        val s = spent[playlistId]
+        if (s != null && s.choice == choice && nowMs - s.last < 60 * 60_000L) {
+            if (s.again || nowMs - s.last < 5 * 60_000L) return false
+            s.again = true
+            s.last = nowMs
+            return true
+        }
+        if (s != null && nowMs - s.last < 15 * 60_000L) return false
+        spent[playlistId] = Spent(choice, nowMs)
+        return true
+    }
+}
+
 /** The player does not reload a dead live stream by itself; this decides whether and when to. */
 class ReconnectPolicy {
     private var playingSince: Long? = null
@@ -189,7 +212,13 @@ class ReconnectPolicy {
         attempt = 0
         played = false
         playingSince = null
+        late = 0
     }
+
+    private var late = 0
+
+    /** After giving up on a live channel: milliseconds until one more try, or null after ten minutes of them. */
+    fun later(): Long? = if (late < 20) 30_000L.also { late++ } else null
 
     fun playing(nowMs: Long) {
         played = true
@@ -200,7 +229,7 @@ class ReconnectPolicy {
     /** How long to wait before the next attempt in milliseconds, or null to give up. */
     fun next(nowMs: Long): Long? {
         // Only a stream that held for two minutes starts over: one that keeps dying sooner is given up.
-        playingSince?.let { if (nowMs - it >= STABLE_MS) attempt = 0 }
+        playingSince?.let { if (nowMs - it >= STABLE_MS) { attempt = 0; late = 0 } }
         playingSince = null
         return if (attempt < limit) delays[attempt++] * 1000L else null
     }

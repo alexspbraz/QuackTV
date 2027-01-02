@@ -415,7 +415,7 @@ fun Video(vm: AppViewModel, modifier: Modifier = Modifier, hint: Boolean = true,
                     },
                     update = { view ->
                         view.player = player
-                        view.keepScreenOn = state.playing || state.buffering
+                        view.keepScreenOn = state.playing || state.buffering || state.retrying
                         view.resizeMode = when (settings.aspect) {
                             1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                             2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM

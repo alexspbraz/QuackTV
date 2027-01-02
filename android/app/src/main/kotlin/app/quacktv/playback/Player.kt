@@ -22,6 +22,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -60,8 +61,10 @@ data class PlayerState(
     val buffering: Boolean = false,
     /** Shown over the video; never contains an address. */
     val message: String? = null,
-    /** The [message] is final: nothing more is tried without the user. */
+    /** The [message] is final, unless [retrying]. */
     val gaveUp: Boolean = false,
+    /** Given up for now, but the channel is still tried every so often: the screen stays on for it. */
+    val retrying: Boolean = false,
     val live: Boolean = true,
     val tracks: Tracks = Tracks.EMPTY,
     val speed: Float = 1f,
@@ -225,9 +228,13 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
 
     /** [connection]: the stream could not be fetched, which a fresher address may cure. */
     private fun giveUp(message: String, connection: Boolean = false) {
-        state.update { it.copy(message = message, gaveUp = true, buffering = false) }
+        // A server that refuses or cannot be reached may be back soon, and nobody may be there to press retry.
+        val later = if (connection && settings.autoReconnect && state.value.channel?.kind == Kind.LIVE) policy.later() else null
+        state.update { it.copy(message = message, gaveUp = true, retrying = later != null, buffering = false) }
         val channel = state.value.channel ?: return
-        if (!settings.switchVersions || channel.kind != Kind.LIVE || channel.playlistId == 0L) return
+        if (later != null) handler.postDelayed({ load() }, later)
+        // With other versions off, a channel that cannot be fetched still gets its playlist refreshed.
+        if (!settings.switchVersions && !connection || channel.kind != Kind.LIVE || channel.playlistId == 0L) return
         // Posted: the next channel must not be loaded from inside the failing player's own callback.
         handler.post { state.value.channel?.takeIf { it.playlistId == channel.playlistId && it.key == channel.key }?.let { onLiveFailed(it, connection) } }
     }
@@ -369,7 +376,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
             if (isPlaying) ticker.postDelayed(tick, 10_000) else remember()
             if (isPlaying) {
                 policy.playing(SystemClock.elapsedRealtime())
-                state.update { it.copy(playing = true, gaveUp = false, message = it.message?.takeIf { m -> m == PROTECTED }) }
+                state.update { it.copy(playing = true, gaveUp = false, retrying = false, message = it.message?.takeIf { m -> m == PROTECTED }) }
             } else {
                 state.update { it.copy(playing = false) }
             }
@@ -403,7 +410,8 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
             state.update { it.copy(width = videoSize.width, height = videoSize.height) }
 
         override fun onPlayerError(error: PlaybackException) {
-            log("playback error ${error.errorCodeName}: ${error.cause?.javaClass?.simpleName}")
+            val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            log("playback error ${error.errorCodeName}: ${status?.let { "HTTP $it" } ?: error.cause?.javaClass?.simpleName}")
             val player = exo ?: return
             when {
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
@@ -425,7 +433,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
                 }
                 error.errorCode in 2000..2999 -> recover(true, describe(error))
                 // The device's sound, not the channel: another version would fail the same way.
-                error.errorCode in 5000..5999 -> state.update { it.copy(buffering = false, message = describe(error), gaveUp = true) }
+                error.errorCode in 5000..5999 -> state.update { it.copy(buffering = false, message = describe(error), gaveUp = true, retrying = false) }
                 else -> giveUp(describe(error))
             }
         }
@@ -509,20 +517,20 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         policy.reset()
         renew = true
         exo?.stop()
-        state.update { it.copy(message = null, gaveUp = false, buffering = true) }
+        state.update { it.copy(message = null, gaveUp = false, retrying = false, buffering = true) }
         load()
     }
 
     private fun load() {
         val channel = state.value.channel ?: return
         if (!UrlPolicy.isAllowed(channel.url)) {
-            state.update { it.copy(message = tr("That address is not allowed."), gaveUp = true, buffering = false) }
+            state.update { it.copy(message = tr("That address is not allowed."), gaveUp = true, retrying = false, buffering = false) }
             return
         }
         val licensed = drm
         if (licensed != null && !DeviceDrm.supports(licensed)) {
             exo?.stop()
-            state.update { it.copy(message = tr("This device cannot play this kind of protection."), gaveUp = true, buffering = false) }
+            state.update { it.copy(message = tr("This device cannot play this kind of protection."), gaveUp = true, retrying = false, buffering = false) }
             return
         }
         val player = build()
@@ -643,6 +651,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         session++
         remember()
         handler.removeCallbacksAndMessages(null)
+        state.update { it.copy(retrying = false) }
         empty()
     }
 
@@ -651,7 +660,7 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         if (state.value.channel != null && (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0)) {
             handler.removeCallbacksAndMessages(null)
             policy.reset()
-            state.update { it.copy(message = null, gaveUp = false, buffering = true) }
+            state.update { it.copy(message = null, gaveUp = false, retrying = false, buffering = true) }
             load()
         }
     }

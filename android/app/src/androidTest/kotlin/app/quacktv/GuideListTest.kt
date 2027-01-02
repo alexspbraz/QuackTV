@@ -197,10 +197,10 @@ class GuideListTest {
         repo.refreshGuide(id)
         pages.clear()
         val error = runCatching { repo.refreshGuide(id, force = true) }.exceptionOrNull()
-        assertEquals("The server answered with error 404.", error?.message)
+        assertEquals(tr("The server answered with error %s.", 404), error?.message)
         repo.editPlaylist(id, "t", "content://none/list", 24, "${address("/1")}\n${address("/2")}", 12)
         val both = runCatching { repo.refreshGuide(id) }.exceptionOrNull()
-        assertEquals("Guides not loaded: 1 (127.0.0.1), 2 (127.0.0.1)", both?.message)
+        assertEquals(tr("Guides not loaded: %s", "1 (127.0.0.1), 2 (127.0.0.1)"), both?.message)
         assertEquals(listOf("one"), titles(id, "a"))
     }
 }
