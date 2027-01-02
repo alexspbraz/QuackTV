@@ -232,7 +232,8 @@ class PlayerEngine(private val context: Context, private val http: OkHttpClient,
         val later = if (connection && settings.autoReconnect && state.value.channel?.kind == Kind.LIVE) policy.later() else null
         state.update { it.copy(message = message, gaveUp = true, retrying = later != null, buffering = false) }
         val channel = state.value.channel ?: return
-        if (later != null) handler.postDelayed({ load() }, later)
+        // Not if reconnecting was switched off while it waited.
+        if (later != null) handler.postDelayed({ if (settings.autoReconnect) load() else state.update { it.copy(retrying = false) } }, later)
         // With other versions off, a channel that cannot be fetched still gets its playlist refreshed.
         if (!settings.switchVersions && !connection || channel.kind != Kind.LIVE || channel.playlistId == 0L) return
         // Posted: the next channel must not be loaded from inside the failing player's own callback.

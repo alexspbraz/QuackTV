@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(PlayerViewModel.PlayingKey)) model.PlayingKey = _player.PlayingKey;
         };
+        model.PlayingRemoved = _player.StopRetrying;
         _player.LiveChannelFailed = async channel =>
         {
             var session = _player.Session;

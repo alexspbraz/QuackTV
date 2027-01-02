@@ -623,7 +623,8 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         if (next is null)
         {
             // Without a refresh, the later retries belong on what was chosen, not on the last version tried.
-            if (_unreachable && !await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing))
+            if (_unreachable && !await RefreshAndRetryAsync(playlistId, key, stillWanted, refreshing)
+                && !await PlayMovedAsync(failed, playlistId, key, stillWanted))
                 await BackToChosenAsync(playlistId, key, stillWanted);
             return null;
         }
@@ -646,6 +647,18 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         _unreachable = false;
         _wentBack = false;
         Play(row, playlistId, retry: true);
+        return true;
+    }
+
+    // Without another refresh allowed: the list may have been updated meanwhile, and the channel's address with it.
+    private async Task<bool> PlayMovedAsync(ChannelEntry failed, long playlistId, string key, Func<bool>? stillWanted)
+    {
+        if (_fetchingForFailure) return false;
+        var playing = _playing ?? 0;
+        var now = await Task.Run(() => _library.Get(playlistId, key, playing)?.Url == failed.Url ? null : _library.Row(playlistId, key));
+        if (now is null || _library.Get(playlistId, now.Key, now.Id) is not { } entry || entry.Url == failed.Url) return false;
+        if (_current != (playlistId, key) || stillWanted?.Invoke() == false) return true;
+        Play(now, playlistId, retry: true);
         return true;
     }
 
@@ -918,6 +931,11 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         Cancel(_refreshing, playlist.Id);
         Cancel(_updatingGuide, playlist.Id);
         await Task.Run(() => _library.RemovePlaylist(playlist.Id));
+        if (_current is var (of, _) && of == playlist.Id)
+        {
+            _current = null;
+            PlayingRemoved?.Invoke();
+        }
         _selectedPlaylist = null;
         _selectedFilter = null;
         _sectionChosenFor = null;
@@ -926,6 +944,9 @@ public sealed class LibraryViewModel : INotifyPropertyChanged
         ReloadPlaylists(null);
         await ShowPlaylistAsync();
     }
+
+    /// <summary>The playlist of the channel last played was deleted.</summary>
+    public Action? PlayingRemoved { get; set; }
 
     /// <returns>Why the provider refused the login, if it did.</returns>
     public async Task<string?> RefreshAsync(long id) => (await RefreshAllAsync(id)).Refused;

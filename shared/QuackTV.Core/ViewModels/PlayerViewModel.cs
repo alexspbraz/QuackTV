@@ -688,15 +688,23 @@ public sealed class PlayerViewModel : INotifyPropertyChanged, IDisposable
     public void ApplySettings()
     {
         ApplyBuffer();
+        var waiting = !Active && _retry.IsEnabled; // a later retry
+        if (waiting && !_settings.AutoReconnect) _retry.Stop();
         if (_player is null) return;
         var wanted = _settings.EngineOptions();
         if (wanted.Count == _engineOptions.Count && !wanted.Except(_engineOptions).Any()) return;
 
-        var resume = Active ? _last : null;
+        var resume = Active || waiting && _settings.AutoReconnect ? _last : null;
         StopPlayback();
         _player.Dispose();
         _player = null;
         if (resume is { } last) PlayAgain(last);
+    }
+
+    /// <summary>Gives up the later retries of a channel that is gone; one that is playing goes on.</summary>
+    public void StopRetrying()
+    {
+        if (!Active) _retry.Stop();
     }
 
     // With the player it belongs to.

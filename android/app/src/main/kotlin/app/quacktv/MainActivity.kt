@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
                 // A dialog or the on-screen keyboard takes the keys, so none reach this window.
                 val typing = !hasWindowFocus() ||
                     ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                if (state.playing || state.buffering || vm.busy.value || typing) {
+                if (state.playing || state.buffering || state.retrying || vm.busy.value || typing) {
                     lastActive = now
                 } else if (minutes > 0 && now - lastActive >= minutes * 60_000L) {
                     vm.engine.stop()

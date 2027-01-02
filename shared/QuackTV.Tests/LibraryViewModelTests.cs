@@ -130,6 +130,38 @@ public sealed class LibraryViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_list_updated_meanwhile_is_used_when_no_refresh_is_allowed()
+    {
+        var list = WriteList("tv", "News");
+        await _model.OpenPlaylistFileAsync(list);
+        await Until(() => Shown.Length == 1);
+        _model.Play(_model.Channels[0]);
+        await _model.PlayOtherVersionAsync(_played[^1]); // uses up the refresh
+
+        File.WriteAllText(list, "#EXTINF:-1,News\nhttp://new-host/News\n");
+        await _model.RefreshAsync(_model.Playlists.Single().Id);
+        await _model.PlayOtherVersionAsync(_played[^1]);
+
+        Assert.Equal("http://new-host/News", _played[^1].Url);
+    }
+
+    [Fact]
+    public async Task Deleting_the_playlist_of_the_channel_played_says_so()
+    {
+        await _model.OpenPlaylistFileAsync(WriteList("tv", "one"));
+        await Until(() => Shown.Length == 1);
+        _model.Play(_model.Channels[0]);
+        await _model.OpenPlaylistFileAsync(WriteList("other", "two"));
+        var gone = 0;
+        _model.PlayingRemoved = () => gone++;
+
+        await _model.RemoveAsync(_model.Playlists.Single(p => p.Name == "other"));
+        Assert.Equal(0, gone);
+        await _model.RemoveAsync(_model.Playlists.Single(p => p.Name == "tv"));
+        Assert.Equal(1, gone);
+    }
+
+    [Fact]
     public async Task A_refresh_that_moves_the_channels_does_not_change_which_one_is_meant()
     {
         await _model.OpenPlaylistFileAsync(WriteList("tv", "one", "two", "three"));

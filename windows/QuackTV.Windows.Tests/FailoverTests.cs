@@ -126,6 +126,50 @@ public sealed class FailoverTests : IDisposable
         await Until(() => asked > before && !player.HasNotice);
     });
 
+    [Fact]
+    public void A_settings_change_is_respected_while_a_retry_waits() => OnUiThread(async () =>
+    {
+        var asked = 0;
+        using var web = new HttpListener();
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var root = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}";
+        probe.Stop();
+        web.Prefixes.Add(root + "/");
+        web.Start();
+        _ = Task.Run(async () =>
+        {
+            while (web.IsListening)
+            {
+                var context = await web.GetContextAsync();
+                Interlocked.Increment(ref asked);
+                context.Response.StatusCode = 403;
+                context.Response.Close();
+            }
+        });
+        var settings = new AppSettings();
+        using var player = new PlayerViewModel(() => 0, settings, () => { }, () => { })
+        {
+            EngineOverrides = new Dictionary<string, string> { ["vo"] = "null", ["ao"] = "null" },
+        };
+        player.Play(new ChannelEntry("News", root + "/live") { Kind = ChannelKind.Live });
+        await Until(() => player.HasNotice);
+
+        var before = asked;
+        var since = DateTime.UtcNow;
+        settings.Hwdec = "no"; // restarts the engine: the channel is tried again with it, not forgotten
+        player.ApplySettings();
+        await Until(() => asked > before);
+        Assert.InRange((DateTime.UtcNow - since).TotalSeconds, 0, 15);
+        await Until(() => player.HasNotice);
+
+        settings.AutoReconnect = false;
+        player.ApplySettings();
+        before = asked;
+        await Task.Delay(35_000);
+        Assert.Equal(before, asked);
+    });
+
     private void Watch(string channel, string expected, Action? change) => OnUiThread(async () =>
     {
         var library = new Library(Path.Combine(_dir, "t.db"));

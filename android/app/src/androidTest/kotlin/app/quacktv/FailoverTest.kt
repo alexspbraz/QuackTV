@@ -38,6 +38,8 @@ class FailoverTest {
     @Volatile private var list = ""
     /** Paths under /flaky/ are refused until this is set. */
     @Volatile private var mended = false
+    /** How long each playlist download after the first takes. */
+    @Volatile private var slow = 0L
 
     // Five minutes of silence, so a good channel keeps playing.
     private val sound = ByteArrayOutputStream().apply {
@@ -65,7 +67,14 @@ class FailoverTest {
                         val status = if (body != null) "200 OK" else if (path.startsWith("/flaky/")) "403 Forbidden" else "404 Not Found"
                         val out = it.getOutputStream()
                         out.write("HTTP/1.1 $status\r\nContent-Length: ${body?.size ?: 0}\r\nConnection: close\r\n\r\n".toByteArray())
-                        if (body != null) out.write(body)
+                        if (path == "/list.m3u" && slow > 0 && requests.count { p -> p == path } > 1) {
+                            // A drip, so that no read times out.
+                            for (part in body!!.toList().chunked(body.size / 10 + 1)) {
+                                Thread.sleep(slow / 10)
+                                out.write(part.toByteArray())
+                                out.flush()
+                            }
+                        } else if (body != null) out.write(body)
                         out.flush()
                     }
                 }
@@ -143,6 +152,14 @@ class FailoverTest {
         // The provider moves the channel while the app is failing on the old address.
         watchFirst({ list = list("TVI" to "/good/moved", "TVI HD" to "/dead/hd") }, "/good/moved")
         assertEquals(2, requests.count { it == "/list.m3u" })
+    }
+
+    @Test fun aRefreshSlowerThanTheRetriesStillCounts() {
+        list = list("TVI" to "/dead/tvi", "TVI HD" to "/dead/hd")
+        watchFirst({
+            list = list("TVI" to "/good/slow", "TVI HD" to "/dead/hd")
+            slow = 45_000
+        }, "/good/slow", seconds = 75)
     }
 
     private fun waitForRetrying() {

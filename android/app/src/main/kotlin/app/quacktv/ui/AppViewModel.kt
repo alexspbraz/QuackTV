@@ -422,6 +422,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var unreachable = false
     /** Whether playback already went back to the chosen channel since the last choice or refresh. */
     private var wentBack = false
+    /** A refresh after a failure is downloading: starting anything else would drop what it brings. */
+    private var fetching = false
 
     /** The live channel playing has failed: plays the same channel in another quality, from the same playlist. */
     private fun playOtherVersion(failed: Channel, connection: Boolean) {
@@ -440,7 +442,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (next == null) {
                 // A protected or undecodable channel would fail the same after a refresh.
                 // Without a refresh, the retries belong on what was chosen, not on the last version tried.
-                if (unreachable && !refreshAndRetry(failed, session)) backToChosen(failed, session)
+                if (unreachable && !refreshAndRetry(failed, session) && !playMoved(failed, session)) backToChosen(failed, session)
                 return@launch
             }
             // Not a system notice: that would lie over the banner and the controls.
@@ -466,6 +468,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val id = failed.playlistId
         if (!refreshes.allow(id, choice, SystemClock.elapsedRealtime())) return false
         notice(tr("Refreshing the playlist…"))
+        fetching = true
         try {
             // Not cancelled by closing the screen: that would leave the import half done.
             withContext(NonCancellable) { repo.refreshPlaylist(id) }
@@ -473,6 +476,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             throw e
         } catch (e: Exception) {
             app.log.write("refresh after failure ${e.javaClass.simpleName}") // the old channels stay
+        } finally {
+            fetching = false
         }
         // Not waited for: a guide can take minutes, and someone is waiting for a picture.
         app.scope.launch { runCatching { repo.refreshGuide(id) } }
@@ -486,10 +491,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    /** Without another refresh allowed: the list may have been updated meanwhile, and the channel's address with it. */
+    private suspend fun playMoved(failed: Channel, session: Int): Boolean {
+        if (fetching) return false
+        val found = repo.idNow(failed) ?: return false
+        val url = dao.channel(found)?.url
+        if (url.isNullOrEmpty() || url == failed.url) return false
+        if (starting || engine.session != session || player.value.playing) return true
+        play(found, zapQuery, retry = true)
+        return true
+    }
+
     /** Once only: starting a channel starts its retry count again. */
     private suspend fun backToChosen(failed: Channel, session: Int) {
         val wanted = chosen ?: return
-        if (wentBack || wanted.key == failed.key) return
+        if (fetching || wentBack || wanted.key == failed.key) return
         val found = repo.idNow(wanted) ?: return
         if (starting || engine.session != session || player.value.playing) return
         wentBack = true
